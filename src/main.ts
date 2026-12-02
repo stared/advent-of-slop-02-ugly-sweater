@@ -66,6 +66,20 @@ const WANDERING: [string, string?][] = [
   ['The pattern says “easy”. Was it written by a mathematician?'],
   ['Is this row random?', 'I rolled a die. 4.'],
   ['Should I be writing my thesis instead?'],
+  // Nods to xkcd (927, 303, 149, 386; the die above is 221) ...
+  ['14 competing stitch notations. Shall I invent one?', 'Now there are 15.'],
+  ['Why am I not working?', 'My sweater is compiling.'],
+  ['Knit me a sweater?', 'No.'],
+  ['sudo knit me a sweater?', 'Okay.'],
+  ['Why am I still up?', 'Someone purled wrong on the internet.'],
+  // ... to PhD Comics, like the thesis above ...
+  ['Is this procrastination?', 'No. Literature review.'],
+  ['What would my advisor say?', '“So, how is the thesis?”'],
+  ['Is there free food at the knitting circle?'],
+  // ... and in the manner of SMBC.
+  ['Can I assume a spherical wearer?', 'Only in physics.'],
+  ['Proof that it fits?', 'Left as an exercise to the wearer.'],
+  ['Is an itchy sweater a proof by contradiction?', 'Of love, yes.'],
 ];
 
 interface Band {
