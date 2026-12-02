@@ -48,7 +48,7 @@ interface Thought {
 }
 
 // Asked at any time, whatever is on the needles. Each sweater gets a few of them.
-const WANDERING: [string, string?][] = [
+const WANDERING: [q: string, a?: string, then?: [string, string]][] = [
   ['One thread. Is it a knot?', 'No. Pull the end.'],
   ['A scarf, joined with one twist. How many sides?', 'One.'],
   ['Three strands, crossed and crossed again. Is a cable a group?', 'Yes. Braids, B₃.'],
@@ -69,8 +69,7 @@ const WANDERING: [string, string?][] = [
   // Nods to xkcd (927, 303, 149, 386; the die above is 221) ...
   ['14 competing stitch notations. Shall I invent one?', 'Now there are 15.'],
   ['Why am I not working?', 'My sweater is compiling.'],
-  ['Knit me a sweater?', 'No.'],
-  ['sudo knit me a sweater?', 'Okay.'],
+  ['Knit me a sweater?', 'No.', ['sudo knit me a sweater?', 'Okay.']],
   ['Why am I still up?', 'Someone purled wrong on the internet.'],
   // ... to PhD Comics, like the thesis above ...
   ['Is this procrastination?', 'No. Literature review.'],
@@ -100,8 +99,6 @@ interface Sweater {
   thoughts: Thought[];
 }
 
-const COUNT = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
-
 function shuffle<T>(items: T[], rng: Rng): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = int(rng, 0, i);
@@ -115,8 +112,11 @@ function paint(sweater: Sweater): void {
   const { colours, bands } = sweater;
   colours.fill(0);
   const thoughts: Thought[] = [
-    { row: 0, q: 'How many stitches in a sweater?', a: `${sweater.form.total.toLocaleString('en')}. Front only.` },
-    { row: 20, q: 'How many holes has this sweater?', a: `${COUNT[sweater.form.openings - 1] ?? sweater.form.openings - 1}.` },
+    {
+      row: 20,
+      q: `Topologically speaking: ${sweater.form.openings} holes, or ${sweater.form.total.toLocaleString('en')}?`,
+      a: 'Depends on the scale. Ask persistent homology.',
+    },
     ...sweater.wandering,
   ];
   for (const band of bands) {
@@ -150,7 +150,10 @@ function designSweater(seed: number, wools: string[], form: Form): Sweater {
   }
   const wandering = shuffle([...WANDERING], rng)
     .slice(0, 4)
-    .map(([q, a], i) => ({ row: 6 + i * 9, q, a }));
+    .flatMap(([q, a, then], i) => {
+      const row = 6 + i * 9;
+      return then === undefined ? [{ row, q, a }] : [{ row, q, a }, { row, q: then[0], a: then[1] }];
+    });
   const sweater: Sweater = {
     seed,
     form,

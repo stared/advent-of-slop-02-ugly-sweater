@@ -26,7 +26,6 @@ export function pick<T>(rng: Rng, items: readonly T[]): T {
 }
 
 const mod = (a: number, b: number): number => ((a % b) + b) % b;
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
 export interface BandThought {
   dr: number; // rows above the start of the band at which the thought comes
@@ -41,8 +40,6 @@ export interface BandPattern {
 
 export const BAND_TYPES = [
   'argyle',
-  'stripes',
-  'motif',
   'aliens',
   'rule90',
   'rule30',
@@ -52,13 +49,13 @@ export const BAND_TYPES = [
   'primes',
   'carpet',
   'collatz',
+  'koch',
+  'thuemorse',
 ] as const;
 export type BandType = (typeof BAND_TYPES)[number];
 
 export const TYPE_NAMES: Record<BandType, string> = {
-  argyle: 'Diamonds',
-  stripes: 'Two stripes',
-  motif: 'Little pictures',
+  argyle: 'Argyle: crossing lines',
   aliens: 'Pixel aliens',
   rule90: 'Rule 90: XOR',
   rule30: 'Rule 30: chaos',
@@ -68,12 +65,12 @@ export const TYPE_NAMES: Record<BandType, string> = {
   primes: 'Prime numbers',
   carpet: 'Sierpiński carpet',
   collatz: 'Collatz, 3n + 1',
+  koch: 'Koch snowflake edge',
+  thuemorse: 'Thue–Morse: fair turns',
 };
 
 export const PREFERRED_HEIGHT: Record<BandType, number> = {
   argyle: 9,
-  stripes: 7,
-  motif: 9,
   aliens: 9,
   rule90: 8,
   rule30: 8,
@@ -83,6 +80,8 @@ export const PREFERRED_HEIGHT: Record<BandType, number> = {
   primes: 7,
   carpet: 9,
   collatz: 8,
+  koch: 9,
+  thuemorse: 8,
 };
 
 type Generator = (h: number, rng: Rng) => BandPattern;
@@ -112,43 +111,11 @@ const argyle: Generator = (h, rng) => {
   };
 };
 
-const stripes: Generator = (h, rng) => {
-  // Pairs where neither number divides the other, so that both stripes get rows of their own.
-  const [a, b] = pick(rng, [[2, 3], [3, 2], [2, 5], [3, 4], [4, 3], [3, 5], [5, 3], [4, 5], [4, 6], [6, 4]] as const);
-  const both = (a * b) / gcd(a, b);
-  const cells = new Uint8Array(W * h);
-  for (let r = 0; r < h; r++) {
-    const n = r + 1;
-    const c = n % both === 0 ? 3 : n % a === 0 ? 1 : n % b === 0 ? 2 : 0;
-    cells.fill(c, r * W, (r + 1) * W);
-  }
-  return {
-    cells,
-    thoughts: [{ dr: 1, q: `Every ${a} rows. Every ${b} rows. When do they collide?`, a: `Row ${both}.` }],
-  };
-};
-
 interface Motif {
   one: string;
   many: string;
   rows: string[]; // top to bottom
 }
-
-const MOTIFS: Motif[] = [
-  {
-    one: 'tree',
-    many: 'trees',
-    rows: ['...#...', '..###..', '..###..', '.#####.', '.#####.', '#######', '...#...', '...#...'],
-  },
-  { one: 'heart', many: 'hearts', rows: ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'] },
-  {
-    one: 'snowflake',
-    many: 'snowflakes',
-    rows: ['#..#..#', '.#.#.#.', '..###..', '#######', '..###..', '.#.#.#.', '#..#..#'],
-  },
-  { one: 'π', many: 'πs', rows: ['#######', '.#...#.', '.#...#.', '.#...#.', '.#...#.', '#....##'] },
-  { one: 'question mark', many: 'question marks', rows: ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'] },
-];
 
 // An alien of our own, in the spirit of the arcade.
 const ALIEN: Motif = {
@@ -175,19 +142,10 @@ const pictures = (m: Motif, h: number, rng: Rng): BandPattern => {
   const left = W % p;
   return {
     cells,
-    thoughts: [
-      m === ALIEN
-        ? { dr: 1, q: 'They come one row lower each pass. When do they land?' }
-        : {
-            dr: 1,
-            q: `${p} stitches a ${m.one}. ${W} across. Does it fit?`,
-            a: left === 0 ? `Yes. ${whole} of them.` : `No. ${left} left over.`,
-          },
-    ],
+    thoughts: [{ dr: 1, q: 'They come one row lower each pass. When do they land?' }],
   };
 };
 
-const motif: Generator = (h, rng) => pictures(pick(rng, MOTIFS), h, rng);
 const aliens: Generator = (h, rng) => pictures(ALIEN, h, rng);
 
 const automaton = (rule: 90 | 30 | 110, h: number, rng: Rng): BandPattern => {
@@ -296,10 +254,67 @@ const collatz: Generator = (h) => {
   return { cells, thoughts: [{ dr: Math.min(h - 1, 2), q: 'Halve it, or triple it and add one. Does it always reach 1?' }] };
 };
 
+/** The Koch curve over a stretch from a to b, as corner points, the bump to the left of the direction of travel. */
+function kochPoints(a: [number, number], b: [number, number], depth: number): [number, number][] {
+  if (depth === 0) return [a];
+  const dx = (b[0] - a[0]) / 3;
+  const dy = (b[1] - a[1]) / 3;
+  const p: [number, number] = [a[0] + dx, a[1] + dy];
+  const q: [number, number] = [a[0] + 2 * dx, a[1] + 2 * dy];
+  const peak: [number, number] = [p[0] + dx / 2 - (dy * Math.sqrt(3)) / 2, p[1] + dy / 2 + (dx * Math.sqrt(3)) / 2];
+  return [
+    ...kochPoints(a, p, depth - 1),
+    ...kochPoints(p, peak, depth - 1),
+    ...kochPoints(peak, q, depth - 1),
+    ...kochPoints(q, b, depth - 1),
+  ];
+}
+
+// The edge of the Koch snowflake as a skyline: each stretch sprouts a smaller peak, and so on.
+const koch: Generator = (h) => {
+  const cells = new Uint8Array(W * h);
+  const STITCH = 0.76; // height of a stitch over its width
+  const span = Math.round(((h - 0.5) * STITCH * 6) / Math.sqrt(3)); // stitches under one curve as tall as the band
+  const outline = [...kochPoints([0, 0], [span, 0], 3), [span, 0] as [number, number]];
+  const inside = (px: number, py: number): boolean => {
+    let odd = false;
+    outline.forEach(([ax, ay], i) => {
+      const [bx, by] = outline[(i + 1) % outline.length] as [number, number];
+      if (ay > py !== by > py && px < ax + ((py - ay) / (by - ay)) * (bx - ax)) odd = !odd;
+    });
+    return odd;
+  };
+  for (let r = 0; r < h; r++) {
+    for (let x = 0; x < W; x++) {
+      const u = x - BODY_LEFT;
+      if (inside(mod(u, span) + 0.5, (r + 0.35) * STITCH)) cells[r * W + x] = 1 + (Math.floor(u / span) & 1);
+    }
+  }
+  return {
+    cells,
+    thoughts: [{ dr: Math.min(h - 1, 3), q: 'Every edge sprouts a smaller one, for ever. How long is the border?', a: 'Infinite. Buy more wool.' }],
+  };
+};
+
+// Thue–Morse: 0110 1001 1001 0110… A stitch is bright when its column and its row have, between them, an odd
+// number of ones in binary.
+const thuemorse: Generator = (h) => {
+  const ones = (n: number): number => (n === 0 ? 0 : (n & 1) + ones(n >> 1));
+  const cells = new Uint8Array(W * h);
+  for (let r = 0; r < h; r++) {
+    for (let x = 0; x < W; x++) {
+      const odd = (ones(mod(x - BODY_LEFT, 32)) + ones(r)) & 1;
+      cells[r * W + x] = odd ? 1 : r >= 4 ? 2 : 0;
+    }
+  }
+  return {
+    cells,
+    thoughts: [{ dr: Math.min(h - 1, 2), q: 'Red, white, white, red… Whose turn is it, if turns are fair?', a: 'Thue–Morse knows.' }],
+  };
+};
+
 const GENERATORS: Record<BandType, Generator> = {
   argyle,
-  stripes,
-  motif,
   aliens,
   rule90: (h, rng) => automaton(90, h, rng),
   rule30: (h, rng) => automaton(30, h, rng),
@@ -309,6 +324,8 @@ const GENERATORS: Record<BandType, Generator> = {
   primes,
   carpet,
   collatz,
+  koch,
+  thuemorse,
 };
 
 export function generate(type: BandType, h: number, rng: Rng): BandPattern {
