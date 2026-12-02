@@ -263,22 +263,24 @@ function fit(): void {
   }
   // Everything to click lives in a dock at the bottom: swatches, the yarn shelf, two buttons. On a wide screen
   // the shelf lies between the swatches and the buttons; on a narrow one it gets a row of its own above them.
-  const wide = innerWidth >= 700;
   const edgeGap = 12;
-  const x0 = wide ? swatchBox.getBoundingClientRect().right + 20 : edgeGap;
-  const x1 = wide ? navBox.getBoundingClientRect().left - 20 : innerWidth - edgeGap;
-  const r = Math.max(12, Math.min(26, (x1 - x0 - 59) / 19.2)); // four balls in use and seven spare must fit
+  const between = [swatchBox.getBoundingClientRect().right + 20, navBox.getBoundingClientRect().left - 20] as const;
+  const wide = between[1] - between[0] >= 460; // enough room there for balls of a decent size
+  const x0 = wide ? between[0] : edgeGap;
+  const x1 = wide ? between[1] : innerWidth - edgeGap;
+  // Four balls in use and seven spare must fit side by side; on a low window they shrink with it.
+  const r = Math.max(12, Math.min(26, innerHeight / 18, (x1 - x0 - 59) / 19.2));
   const under = wide ? 0 : dock.offsetHeight + 10;
   shelf.x0 = x0 * dpr;
   shelf.x1 = x1 * dpr;
   shelf.r = r * dpr;
   shelf.y = (innerHeight - edgeGap - under - r) * dpr;
-  const top = height * 0.13; // room for the question
+  const top = Math.max(height * 0.13, 84 * dpr); // room for the question, under the badge in the corner
   const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
   cw = Math.min((width * 0.96) / W, (height - top - bottom) / ((H + 4.4) * 0.76)); // the needles need room too
   ch = cw * 0.76;
   ox = (width - W * cw) / 2;
-  oy = height - bottom - (H + 0.3) * ch;
+  oy = top + (height - top - bottom - (H + 4.4) * ch) / 2 + 4.1 * ch; // centred in the room that is left
   drawFabric();
 }
 
@@ -801,6 +803,10 @@ addEventListener('resize', () => {
   closePalette();
   fit();
 });
+// The dock is measured to lay everything out, so lay it out again whenever the dock itself changes: when the
+// stylesheet arrives after this script, when the swatches wrap, when fonts load.
+const dockWatch = new ResizeObserver(fit);
+for (const part of [dock, swatchBox, navBox]) dockWatch.observe(part);
 if (still) done = TOTAL;
 fit();
 requestAnimationFrame(tick);
