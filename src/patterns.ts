@@ -39,8 +39,18 @@ export interface BandPattern {
   thoughts: BandThought[];
 }
 
-export const BAND_TYPES = ['argyle', 'stripes', 'motif', 'automaton', 'remainders', 'fibonacci'] as const;
+export const BAND_TYPES = ['argyle', 'stripes', 'motif', 'automaton', 'remainders', 'fibonacci', 'primes'] as const;
 export type BandType = (typeof BAND_TYPES)[number];
+
+export const TYPE_NAMES: Record<BandType, string> = {
+  argyle: 'Diamonds',
+  stripes: 'Two stripes',
+  motif: 'Little pictures',
+  automaton: 'Cellular automaton',
+  remainders: 'Remainders',
+  fibonacci: 'Fibonacci stripes',
+  primes: 'Prime numbers',
+};
 
 export const PREFERRED_HEIGHT: Record<BandType, number> = {
   argyle: 9,
@@ -49,6 +59,7 @@ export const PREFERRED_HEIGHT: Record<BandType, number> = {
   automaton: 8,
   remainders: 9,
   fibonacci: 7,
+  primes: 7,
 };
 
 type Generator = (h: number, rng: Rng) => BandPattern;
@@ -149,7 +160,7 @@ const automaton: Generator = (h, rng) => {
   const rule = pick(rng, [90, 90, 30, 110]);
   const cells = new Uint8Array(W * h);
   for (let x = 0; x < W; x++) {
-    cells[x] = rule === 90 ? (mod(x - BODY_LEFT, 8) === 3 ? 1 : 0) : rng() < 0.5 ? 1 : 0;
+    cells[x] = rule === 90 ? (mod(x - BODY_LEFT, 16) === 5 ? 1 : 0) : rng() < 0.5 ? 1 : 0;
   }
   let repeatsAt = 0;
   const seen = new Map<string, number>([[cells.subarray(0, W).join(''), 0]]);
@@ -167,7 +178,7 @@ const automaton: Generator = (h, rng) => {
   }
   const thought: BandThought =
     rule === 90
-      ? { dr: Math.min(h - 1, 4), q: 'Who planned these triangles?' }
+      ? { dr: Math.min(h - 1, 3), q: 'Each stitch: XOR of the two below. Who planned the triangles?' }
       : rule === 30
         ? { dr: 2, q: 'Will it ever repeat?', a: repeatsAt > 0 ? `It did. Row ${repeatsAt + 1}.` : 'Not in this sweater.' }
         : { dr: 2, q: 'Is my sweater computing?' };
@@ -211,7 +222,20 @@ const fibonacci: Generator = (h) => {
   };
 };
 
-const GENERATORS: Record<BandType, Generator> = { argyle, stripes, motif, automaton, remainders, fibonacci };
+const isPrime = (n: number): boolean => {
+  if (n < 2) return false;
+  for (let d = 2; d * d <= n; d++) if (n % d === 0) return false;
+  return true;
+};
+
+const primes: Generator = (h) => {
+  // The stitches of the band are counted 1, 2, 3… row after row; the prime ones are bright.
+  const cells = new Uint8Array(W * h);
+  for (let i = 0; i < W * h; i++) cells[i] = isPrime(i + 1) ? 1 : 0;
+  return { cells, thoughts: [{ dr: Math.min(h - 1, 2), q: 'A bright stitch at every prime. Where is the next?', a: 'Ask Riemann.' }] };
+};
+
+const GENERATORS: Record<BandType, Generator> = { argyle, stripes, motif, automaton, remainders, fibonacci, primes };
 
 export function generate(type: BandType, h: number, rng: Rng): BandPattern {
   return GENERATORS[type](h, rng);
