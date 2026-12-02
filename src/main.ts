@@ -53,14 +53,17 @@ const WANDERING: [string, string?][] = [
   ['A scarf, joined with one twist. How many sides?', 'One.'],
   ['Three strands, crossed and crossed again. Is a cable a group?', 'Yes. Braids, B₃.'],
   ['Could I knit the Monster group?', 'In 196,883 dimensions.'],
-  ['XOR a row with itself. What is left?', 'Nothing.'],
+  ['Will it fit?', 'Undecidable.'],
+  ['Did I knit a gauge swatch?', 'No. Nobody does.'],
   ['XOR my pattern with a secret row. Who can read it?', 'Whoever has the row.'],
   ['Could I hide a message in the purls?', 'Spies did.'],
-  ['22 stitches, two colours. How many different rows?', '4,194,304.'],
+  ['Rip it out, knit it again. Is that undo?', 'Ctrl+Z, in wool.'],
+  ['Punched cards wove cloth before they ran code. Who copied whom?', 'Babbage copied the loom.'],
+  ['A hyperbolic plane can be crocheted. Why not a sweater?', 'Too many ruffles.'],
   ['Checking a sweater is easy. Is knitting one as easy?'],
   ['Will I get P ≠ NP for Xmas?'],
   ['Will a machine prove Riemann before I cast off?'],
-  ['Do all the zeros really lie on one line?'],
+  ['The pattern says “easy”. Was it written by a mathematician?'],
   ['Is this row random?', 'I rolled a die. 4.'],
   ['Should I be writing my thesis instead?'],
 ];
@@ -576,20 +579,24 @@ function resetThoughts(position: number): void {
   thoughtBox.classList.remove('on', 'answered');
 }
 
+const WORD = 260; // milliseconds from one word of a question to the next
+
 function think(now: number): void {
   for (let t = sweater.thoughts[asked]; t !== undefined && (rowStart[t.row] ?? TOTAL) <= done; t = sweater.thoughts[asked]) {
     waiting.push(t);
     asked++;
   }
-  const pace = fast ? 0.35 : 1;
+  const pace = fast ? 0.5 : 1;
   if (showing !== null) {
     const age = (now - showing.since) / pace;
     const { thought } = showing;
-    if (age > 2200 && !thoughtBox.classList.contains('answered')) {
+    // The question arrives a word at a time; then a pause to think; then the answer, if there is one.
+    const said = thought.q.split(' ').length * WORD;
+    if (age > said + 2800 && !thoughtBox.classList.contains('answered')) {
       thoughtBox.classList.add('answered');
     }
     const last = asked === sweater.thoughts.length && waiting.length === 0;
-    const leaves = thought.a === undefined ? 3800 : 5200;
+    const leaves = said + (thought.a === undefined ? 5000 : 2800 + 4500);
     if (age > leaves && !last) {
       thoughtBox.classList.remove('on', 'answered');
       if (age > leaves + 600) showing = null;
@@ -599,8 +606,16 @@ function think(now: number): void {
   const next = showing === null ? waiting.shift() : undefined;
   if (next !== undefined) {
     showing = { thought: next, since: now };
-    qBox.textContent = next.q;
+    qBox.replaceChildren(
+      ...next.q.split(' ').flatMap((word, i) => {
+        const span = document.createElement('span');
+        span.textContent = word;
+        span.style.setProperty('--wait', `${(i * WORD * pace) / 1000}s`);
+        return i === 0 ? [span] : [' ', span];
+      }),
+    );
     aBox.textContent = next.a ?? '';
+    void qBox.offsetWidth; // the words must exist, unseen, before they can arrive
     thoughtBox.classList.add('on');
   }
 }
