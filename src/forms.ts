@@ -1,5 +1,5 @@
 // Who the sweater is for. Each form says which cells of the W x H grid are sweater and which of those are ribbing.
-import { W } from './patterns';
+import { W, mulberry32, type Rng } from './patterns';
 
 export const H = 40; // rows, row 0 at the bottom
 
@@ -181,7 +181,7 @@ interface Run {
  * The order of knitting: one piece at a time, as by hand. A sleeve, a leg or an arm is knitted on its own, from its
  * cuff up, and joined where it meets the rest; a run of stitches is only made once everything under it is there.
  */
-function knittingOrder(shape: Uint8Array): number[] {
+function knittingOrder(shape: Uint8Array, rng: Rng): number[] {
   const runs: Run[] = [];
   const inRow: number[][] = [];
   for (let y = 0; y < H; y++) {
@@ -208,9 +208,10 @@ function knittingOrder(shape: Uint8Array): number[] {
   const order: number[] = [];
   let last: Run | undefined;
   for (let count = 0; count < runs.length; count++) {
-    // Carry on upwards if the piece allows it; otherwise start, or resume, the lowest piece that can be worked.
-    let next = last?.above.find(ready);
-    next ??= runs.findIndex((_, index) => ready(index)); // runs are listed bottom row first, left to right
+    // Carry on upwards if the piece allows it; otherwise start, or resume, any piece that can be worked.
+    const pool = last?.above.filter(ready) ?? [];
+    if (pool.length === 0) runs.forEach((_, index) => ready(index) && pool.push(index));
+    const next = pool[Math.floor(rng() * pool.length)] as number;
     const run = runs[next] as Run;
     made[next] = true;
     last = run;
@@ -235,14 +236,22 @@ function build(name: FormName): Form {
       box.top = Math.max(box.top, y);
     }
   }
-  const order = knittingOrder(shape);
+  return { name, shape, box, openings: OPENINGS[name], ...knitting(shape, mulberry32(1)) };
+}
+
+/** An order of knitting for a shape, drawn with the given dice, and what follows from it. */
+function knitting(shape: Uint8Array, rng: Rng): Pick<Form, 'order' | 'rowStart' | 'total'> {
+  const order = knittingOrder(shape, rng);
   // For each row, the first stitch that lies in it or above it: pull the thread back to there and nothing of
   // that row is left.
   const rowStart = new Array<number>(H + 1).fill(order.length);
   order.forEach((cell, position) => {
     for (let y = Math.floor(cell / W); y >= 0 && (rowStart[y] ?? 0) > position; y--) rowStart[y] = position;
   });
-  return { name, shape, order, rowStart, total: order.length, box, openings: OPENINGS[name] };
+  return { order, rowStart, total: order.length };
 }
+
+/** The same form, its pieces knitted in another order. */
+export const reordered = (form: Form, rng: Rng): Form => ({ ...form, ...knitting(form.shape, rng) });
 
 export const FORMS = Object.fromEntries(FORM_NAMES.map((name) => [name, build(name)])) as Record<FormName, Form>;

@@ -1,6 +1,6 @@
 // An ugly sweater knitted on screen from one thread, loop by loop, while the knitter asks short questions.
 import './style.css';
-import { FORMS, FORM_LABELS, FORM_NAMES, H, PLAIN, RIB_BACK, type Form, type FormName } from './forms';
+import { FORMS, FORM_LABELS, FORM_NAMES, H, PLAIN, RIB_BACK, reordered, type Form, type FormName } from './forms';
 import {
   BAND_TYPES,
   BODY_LEFT,
@@ -130,8 +130,9 @@ function paint(sweater: Sweater): void {
   sweater.thoughts = thoughts;
 }
 
-function designSweater(seed: number, wools: string[], form: Form): Sweater {
+function designSweater(seed: number, wools: string[], shapeOf: Form): Sweater {
   const rng = mulberry32(seed);
+  const form = reordered(shapeOf, mulberry32(seed + 7)); // which piece is knitted when differs per sweater
   const types = shuffle([...BAND_TYPES], rng);
   const bands: Band[] = [];
   for (let y = HEM, n = 0; y < H; n++) {
