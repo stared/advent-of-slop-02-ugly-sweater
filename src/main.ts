@@ -45,7 +45,6 @@ interface Thought {
   row: number;
   q: string;
   a?: string;
-  mistake?: boolean; // the answer is a ring around the wrong stitch
 }
 
 // Asked at any time, whatever is on the needles. Each sweater gets a few of them.
@@ -81,8 +80,6 @@ interface Sweater {
   bands: Band[];
   wandering: Thought[];
   colours: Uint8Array; // W * H wool indices
-  mistake: number; // the cell of the one wrong stitch
-  slip: number; // by how many wools that stitch is off
   thoughts: Thought[];
 }
 
@@ -112,9 +109,7 @@ function paint(sweater: Sweater): void {
     for (const t of band.thoughts) thoughts.push({ row: band.start + t.dr, q: t.q, a: t.a });
   }
   for (let i = 0; i < W * H; i++) if (sweater.form.shape[i] !== PLAIN) colours[i] = 2;
-  colours[sweater.mistake] = ((colours[sweater.mistake] ?? 0) + sweater.slip) % 4;
   thoughts.sort((p, q) => p.row - q.row);
-  thoughts.push({ row: H, q: 'One stitch is wrong. Which?', a: 'The circled one.', mistake: true });
   sweater.thoughts = thoughts;
 }
 
@@ -139,9 +134,6 @@ function designSweater(seed: number, wools: string[], form: Form): Sweater {
   const wandering = shuffle([...WANDERING], rng)
     .slice(0, 4)
     .map(([q, a], i) => ({ row: 6 + i * 9, q, a }));
-  let mistake = 0;
-  do mistake = int(rng, HEM * W, W * H - 1);
-  while (form.shape[mistake] !== PLAIN);
   const sweater: Sweater = {
     seed,
     form,
@@ -149,8 +141,6 @@ function designSweater(seed: number, wools: string[], form: Form): Sweater {
     bands,
     wandering,
     colours: new Uint8Array(W * H),
-    mistake,
-    slip: int(rng, 1, 3),
     thoughts: [],
   };
   paint(sweater);
@@ -252,27 +242,36 @@ function fit(): void {
   const x0 = wide ? between[0] : edgeGap;
   const x1 = wide ? between[1] : innerWidth - edgeGap;
   // Four balls in use and seven spare must fit side by side; on a low window they shrink with it.
-  const r = Math.max(12, Math.min(26, innerHeight / 18, (x1 - x0 - 59) / 19.2));
-  const under = wide ? 0 : dock.offsetHeight + 10;
+  const r = Math.max(12, Math.min(32, innerHeight / 18, (x1 - x0 - 59) / 19.2));
+  const under = wide ? 0 : dock.offsetHeight + 16;
   shelf.x0 = x0 * dpr;
   shelf.x1 = x1 * dpr;
   shelf.r = r * dpr;
   // Beside the buttons, the balls are centred on them; on a row of their own, they stand on the dock.
   shelf.y = (innerHeight - edgeGap - under - (wide ? Math.max(r, navBox.offsetHeight / 2) : r)) * dpr;
-  // The top holds the title and the question: side by side when there is room, else one under the other.
+  // From the top: the label, a band for the question, the sweater, the yarn, the dock. The question's type
+  // follows the window, and the band is at least two lines and an answer tall.
   const titleBottom = titleBox.getBoundingClientRect().bottom;
-  document.documentElement.style.setProperty('--title-bottom', `${titleBottom}px`);
-  const top = (titleBottom + edgeGap + 76) * dpr; // the label, then the question, then the sweater
-  const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
+  const type = Math.max(18, Math.min(36, innerWidth * 0.045, innerHeight * 0.042));
+  const top = (titleBottom + type * 3.6 + 12) * dpr;
+  const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 22) * dpr;
   // The form on the needles fills the room that is left, needles included.
   const { box } = sweater.form;
   const across = box.right - box.left + 1;
   const up = box.top - box.bottom + 1 + 4.4;
-  cw = Math.min((width - 2 * edgeGap * dpr) * 0.92 / across, (height - top - bottom) / (up * 0.76), 30 * dpr);
+  cw = Math.min(((width - 2 * edgeGap * dpr) * 0.92) / across, (height - top - bottom) / (up * 0.76), 30 * dpr);
   ch = cw * 0.76;
   ox = (width - across * cw) / 2 - box.left * cw;
-  // It stands just above the yarn it is knitted from; whatever room is left over stays at the top.
-  oy = height - bottom - up * ch + (4.1 + box.top + 1 - H) * ch;
+  // Height the sweater cannot use is shared: some lifts it off the yarn, the rest goes to the question's band,
+  // where the question sits in the middle.
+  const spare = height - top - bottom - up * ch;
+  const lift = Math.min(spare * 0.3, 90 * dpr);
+  const sweaterTop = height - bottom - lift - up * ch;
+  oy = sweaterTop + (4.1 + box.top + 1 - H) * ch;
+  const root = document.documentElement.style;
+  root.setProperty('--question-top', `${titleBottom}px`);
+  root.setProperty('--question-height', `${sweaterTop / dpr - titleBottom}px`);
+  root.setProperty('--question-type', `${type}px`);
   drawFabric();
 }
 
@@ -531,14 +530,6 @@ function drawHands(now: number, dt: number): void {
     ballTurn[i] = (ballTurn[i] ?? 0) + (ballSpeed[i] ?? 0) * dt * (pull !== null ? -1 : 1);
   }
 
-  if (ring > 0) {
-    const [x, y] = threadAt(sweater.mistake, 0.5);
-    hands.strokeStyle = '#ffd166';
-    hands.lineWidth = cw * 0.22;
-    hands.beginPath();
-    hands.arc(x, y + LOOP * ch * 0.5, cw * (1.6 + 0.2 * Math.sin(now / 400)), 0, 2 * Math.PI);
-    hands.stroke();
-  }
   if (!busy) {
     drawYarnShelf(dt);
     tip.placed = false;
@@ -576,14 +567,12 @@ function drawHands(now: number, dt: number): void {
 const waiting: Thought[] = [];
 let asked = 0; // thoughts already handed to the queue
 let showing: { thought: Thought; since: number } | null = null;
-let ring = 0; // above zero while the wrong stitch is circled
 
 /** Forgets what is on screen and in the queue; the thoughts of rows from `position` on will be asked again. */
 function resetThoughts(position: number): void {
   waiting.length = 0;
   asked = sweater.thoughts.filter((t) => (rowStart[t.row] ?? TOTAL) < position).length;
   showing = null;
-  ring = 0;
   thoughtBox.classList.remove('on', 'answered');
 }
 
@@ -598,10 +587,9 @@ function think(now: number): void {
     const { thought } = showing;
     if (age > 2200 && !thoughtBox.classList.contains('answered')) {
       thoughtBox.classList.add('answered');
-      if (thought.mistake === true) ring = 1;
     }
     const last = asked === sweater.thoughts.length && waiting.length === 0;
-    const leaves = thought.a === undefined && thought.mistake !== true ? 3800 : 5200;
+    const leaves = thought.a === undefined ? 3800 : 5200;
     if (age > leaves && !last) {
       thoughtBox.classList.remove('on', 'answered');
       if (age > leaves + 600) showing = null;

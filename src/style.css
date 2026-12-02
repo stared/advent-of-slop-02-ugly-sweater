@@ -49,20 +49,20 @@ advent-badge {
 
 .thought {
   position: fixed;
-  top: calc(var(--title-bottom, 3rem) + var(--edge)); /* under the label */
+  top: var(--question-top, 3rem); /* the band between the label and the sweater; the script measures it */
   left: 0;
   right: 0;
-  height: 4.75rem;
+  height: var(--question-height, 5rem);
   box-sizing: border-box;
   margin: 0;
   padding: 0 var(--edge);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start; /* a long question grows downwards, never off the top */
+  justify-content: center;
   gap: 0.2em;
   text-align: center;
-  font: italic clamp(1.1rem, 2.3vw, 1.75rem) / 1.2 Georgia, 'Times New Roman', serif;
+  font: italic var(--question-type, 1.5rem) / 1.2 Georgia, 'Times New Roman', serif;
   text-wrap: balance;
   pointer-events: none;
 }
@@ -104,21 +104,21 @@ advent-badge {
 .patterns {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.5rem;
   pointer-events: auto;
 }
 
 /* The name of the pattern on the needles. */
 .name {
   min-height: 1.2em;
-  font: 0.8125rem/1.2 system-ui, sans-serif;
+  font: 0.9375rem/1.2 system-ui, sans-serif;
   color: #f6f1ff;
 }
 
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: clamp(0.3rem, 1.2vw, 0.45rem); /* seven shapes still fit one row on a phone */
 }
 
 nav {
@@ -171,7 +171,7 @@ button:focus-visible {
 }
 
 .forms {
-  margin-top: 0.15rem;
+  margin-top: 0.1rem;
 }
 
 .swatches canvas {
