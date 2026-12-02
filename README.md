@@ -2,16 +2,16 @@
 
 Day 2 of [Advent of AI Slop](https://advent-of-slop.quesma.com): https://p.migdal.pl/advent-of-slop-02-ugly-sweater/
 
-A sweater knits itself, stitch by stitch, and the knitter keeps asking mathematical questions about it: when two
-leaning lines cross, whether a repeat comes out whole at the seam, how many holes a sweater has. The answers are
-computed from the sweater on the screen. Some questions are rhetorical.
+One thread, two needles, loop after loop: an ugly sweater knits itself, and the knitter asks short mathematical
+questions about what is on the needles. Where two leaning lines meet, whether a repeat fits around the body, how
+many holes a sweater has. The answers are computed from the sweater being knitted. Some questions are rhetorical.
 
 After a story in _Surely You're Joking, Mr. Feynman!_, where talk overheard as analytic geometry turns out to be
 about knitting argyle socks.
 
 - `src/patterns.ts`: the pattern bands and the questions that come with them.
-- `src/main.ts`: the shape of the sweater, the knitting and the page.
-- `?seed=7` gives the same sweater again; `?instant&rows=60` shows it half knitted, without animation.
+- `src/main.ts`: the shape of the sweater, the thread, the needles and the timing.
+- `?seed=7` gives the same sweater again.
 
 ```sh
 pnpm install

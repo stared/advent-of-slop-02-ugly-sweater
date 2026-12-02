@@ -1,14 +1,14 @@
 // The pattern bands of the sweater. Each band fills a grid of colour indices (0 = base wool, 1 to 3 = contrast
 // wools) and brings the questions the knitter asks while knitting it. Answers are computed from the band itself.
 
-export const W = 110; // stitches across the whole flat picture, sleeves included
-export const BODY_LEFT = 31; // first column of the body; patterns count their repeats from here
-export const AROUND = 96; // stitches around the body: 48 on the front, 48 on the back
+export const W = 50; // stitches across the whole flat picture, sleeves included
+export const BODY_LEFT = 14; // first column of the body; patterns count their repeats from here
+export const AROUND = 44; // stitches around the body: 22 on the front, 22 on the back
 
 export type Rng = () => number;
 
 export function mulberry32(seed: number): Rng {
-  let a = seed >>> 0;
+  let a = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0; // so that neighbouring seeds give unlike sweaters
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
@@ -25,7 +25,6 @@ export function pick<T>(rng: Rng, items: readonly T[]): T {
   return item;
 }
 
-const article = (word: string | undefined, a: string): string => (/^[aeiou]/.test(word ?? '') ? `${a}n` : a);
 const mod = (a: number, b: number): number => ((a % b) + b) % b;
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
@@ -37,35 +36,25 @@ export interface BandThought {
 
 export interface BandPattern {
   cells: Uint8Array; // W * h colour indices, row 0 at the bottom
-  label: string;
   thoughts: BandThought[];
 }
 
 export const BAND_TYPES = ['argyle', 'stripes', 'motif', 'automaton', 'remainders', 'fibonacci'] as const;
 export type BandType = (typeof BAND_TYPES)[number];
 
-export const TYPE_NAMES: Record<BandType, string> = {
-  argyle: 'Diamonds',
-  stripes: 'Two stripes',
-  motif: 'Little pictures',
-  automaton: 'Rule from the row below',
-  remainders: 'Remainders',
-  fibonacci: 'Growing stripes',
-};
-
 export const PREFERRED_HEIGHT: Record<BandType, number> = {
-  argyle: 16,
-  stripes: 10,
-  motif: 12,
-  automaton: 16,
-  remainders: 16,
-  fibonacci: 12,
+  argyle: 9,
+  stripes: 7,
+  motif: 9,
+  automaton: 8,
+  remainders: 9,
+  fibonacci: 7,
 };
 
-type Generator = (h: number, rng: Rng, wool: readonly string[]) => BandPattern;
+type Generator = (h: number, rng: Rng) => BandPattern;
 
-const argyle: Generator = (h, rng, wool) => {
-  const w = int(rng, 8, Math.max(8, Math.min(18, h - 1)));
+const argyle: Generator = (h, rng) => {
+  const w = int(rng, 6, Math.max(6, Math.min(10, h - 1)));
   const half = Math.floor(w / 2);
   const cells = new Uint8Array(W * h);
   for (let r = 0; r < h; r++) {
@@ -76,33 +65,20 @@ const argyle: Generator = (h, rng, wool) => {
       cells[r * W + x] = onLine ? 2 : diamond ? 1 : 0;
     }
   }
-  let a: string;
-  if (w % 2 === 1) {
-    a = `Never on a stitch. ${w} is odd, so they slip past each other between row ${(w - 1) / 2} and row ${(w + 1) / 2}.`;
-  } else if (w / 2 < h) {
-    a = `On row ${w / 2}: each has come ${w / 2} stitches, and ${w / 2} + ${w / 2} = ${w}.`;
-  } else {
-    a = `On row ${w / 2}, but this band stops after ${h} rows. They cross in my head only.`;
-  }
   return {
     cells,
-    label: `Diamonds, ${w} wide`,
     thoughts: [
-      {
-        dr: 1,
-        q: `For the ${wool[2]} line I go one stitch over on every row, always the same. Is that what makes a line straight?`,
-        a: 'Yes. The same step sideways for every row up, and nothing else.',
-      },
+      { dr: 1, q: 'One stitch over, every row. Is that a straight line?', a: 'Yes.' },
       {
         dr: Math.min(h - 1, 5),
-        q: `Two ${wool[2]} lines start ${w} stitches apart and lean toward each other, one stitch a row. On which row do they cross?`,
-        a,
+        q: `Two lines, ${w} stitches apart, leaning in. Where do they meet?`,
+        a: w % 2 === 1 ? `Nowhere. ${w} is odd.` : `Row ${w / 2}.`,
       },
     ],
   };
 };
 
-const stripes: Generator = (h, rng, wool) => {
+const stripes: Generator = (h, rng) => {
   // Pairs where neither number divides the other, so that both stripes get rows of their own.
   const [a, b] = pick(rng, [[2, 3], [3, 2], [2, 5], [3, 4], [4, 3], [3, 5], [5, 3], [4, 5], [4, 6], [6, 4]] as const);
   const both = (a * b) / gcd(a, b);
@@ -114,17 +90,7 @@ const stripes: Generator = (h, rng, wool) => {
   }
   return {
     cells,
-    label: `Stripes every ${a} and every ${b} rows`,
-    thoughts: [
-      {
-        dr: 1,
-        q: `${article(wool[1], 'A')} ${wool[1]} row every ${a} rows, ${article(wool[2], 'a')} ${wool[2]} row every ${b}. On which row do both fall due at once?`,
-        a:
-          both <= h
-            ? `Row ${both}, the first number that both ${a} and ${b} divide. I knitted that row ${wool[3]} to keep the peace.`
-            : `Row ${both}, the first number that both ${a} and ${b} divide. This band is only ${h} rows, so I am spared.`,
-      },
-    ],
+    thoughts: [{ dr: 1, q: `Every ${a} rows. Every ${b} rows. When do they collide?`, a: `Row ${both}.` }],
   };
 };
 
@@ -154,7 +120,7 @@ const motif: Generator = (h, rng) => {
   const m = pick(rng, MOTIFS);
   const mw = m.rows[0]?.length ?? 0;
   const mh = m.rows.length;
-  const p = mw + int(rng, 1, 5);
+  const p = mw + int(rng, 1, 3);
   const cells = new Uint8Array(W * h);
   for (let r = 0; r < h; r++) {
     const v = mod(r - 1, mh + 2);
@@ -169,25 +135,21 @@ const motif: Generator = (h, rng) => {
   const left = AROUND % p;
   return {
     cells,
-    label: `One ${m.one} every ${p} stitches`,
     thoughts: [
       {
         dr: 1,
-        q: `One ${m.one} takes ${p} stitches with its gap, and the body is ${AROUND} around. Does the last ${m.one} come out whole?`,
-        a:
-          left === 0
-            ? `Yes: ${AROUND} = ${whole} × ${p}. ${whole} whole ${m.many}, nothing left over.`
-            : `No: ${AROUND} = ${whole} × ${p} + ${left}. The last ${m.one} gets ${left} of its ${p} stitches. It is on the back, at the seam, where nobody looks.`,
+        q: `${p} stitches a ${m.one}. ${AROUND} around. Does it fit?`,
+        a: left === 0 ? `Yes. ${whole} of them.` : `No. ${left} left over.`,
       },
     ],
   };
 };
 
-const automaton: Generator = (h, rng, wool) => {
+const automaton: Generator = (h, rng) => {
   const rule = pick(rng, [90, 90, 30, 110]);
   const cells = new Uint8Array(W * h);
   for (let x = 0; x < W; x++) {
-    cells[x] = rule === 90 ? (mod(x - BODY_LEFT, 16) === 8 ? 1 : 0) : rng() < 0.5 ? 1 : 0;
+    cells[x] = rule === 90 ? (mod(x - BODY_LEFT, 8) === 3 ? 1 : 0) : rng() < 0.5 ? 1 : 0;
   }
   let repeatsAt = 0;
   const seen = new Map<string, number>([[cells.subarray(0, W).join(''), 0]]);
@@ -203,32 +165,17 @@ const automaton: Generator = (h, rng, wool) => {
     if (repeatsAt === 0 && seen.has(key)) repeatsAt = r;
     seen.set(key, r);
   }
-  let thought: BandThought;
-  if (rule === 90) {
-    thought = {
-      dr: Math.min(h - 1, 6),
-      q: `A stitch is ${wool[1]} only when the two under it, left and right, differ. I never planned any triangles. So who did?`,
-    };
-  } else if (rule === 30) {
-    thought = {
-      dr: 2,
-      q: 'Each stitch only looks at the three stitches under it. Will this band ever repeat itself?',
-      a:
-        repeatsAt > 0
-          ? `It already has: row ${repeatsAt + 1} is a row I knitted before.`
-          : `Some day it must: a row has only so many colourings. Not in these ${h} rows, though. I checked.`,
-    };
-  } else {
-    thought = {
-      dr: 2,
-      q: 'They say this rule, three stitches deciding the one above, can compute anything a computer can. Is my sweater thinking?',
-    };
-  }
-  return { cells, label: `Rule ${rule}`, thoughts: [thought] };
+  const thought: BandThought =
+    rule === 90
+      ? { dr: Math.min(h - 1, 4), q: 'Who planned these triangles?' }
+      : rule === 30
+        ? { dr: 2, q: 'Will it ever repeat?', a: repeatsAt > 0 ? `It did. Row ${repeatsAt + 1}.` : 'Not in this sweater.' }
+        : { dr: 2, q: 'Is my sweater computing?' };
+  return { cells, thoughts: [thought] };
 };
 
 const remainders: Generator = (h, rng) => {
-  const n = int(rng, 9, 40);
+  const n = int(rng, 7, 24);
   const cells = new Uint8Array(W * h);
   for (let r = 0; r < h; r++) {
     for (let x = 0; x < W; x++) {
@@ -238,14 +185,7 @@ const remainders: Generator = (h, rng) => {
   }
   return {
     cells,
-    label: `Remainders after dividing by ${n}`,
-    thoughts: [
-      {
-        dr: Math.min(h - 1, 4),
-        q: `For each stitch I take column² + row², divide by ${n} and keep only the remainder. Where do all the circles come from?`,
-        a: `column² + row² stays the same all along a circle around the middle. The remainder starts over every ${n}, so the rings come back, again and again.`,
-      },
-    ],
+    thoughts: [{ dr: Math.min(h - 1, 3), q: `column² + row², remainder by ${n}. Why circles?` }],
   };
 };
 
@@ -267,22 +207,12 @@ const fibonacci: Generator = (h) => {
   if (room > 0) cells.fill(1 + (stripe & 1), r * W, h * W);
   return {
     cells,
-    label: `Stripes of ${heights.join(', ')} rows`,
-    thoughts: [
-      {
-        dr: Math.min(h - 1, 4),
-        q: 'Each stripe is as tall as the two under it put together. How tall should the next one be?',
-        a:
-          room > 0
-            ? `${a} rows. I only had room for ${room}.`
-            : `${a} rows, and there is no room left for it. The one after would be ${b}.`,
-      },
-    ],
+    thoughts: [{ dr: Math.min(h - 1, 4), q: `${heights.join(', ')}… How tall is the next stripe?`, a: `${a}.` }],
   };
 };
 
 const GENERATORS: Record<BandType, Generator> = { argyle, stripes, motif, automaton, remainders, fibonacci };
 
-export function generate(type: BandType, h: number, rng: Rng, wool: readonly string[]): BandPattern {
-  return GENERATORS[type](h, rng, wool);
+export function generate(type: BandType, h: number, rng: Rng): BandPattern {
+  return GENERATORS[type](h, rng);
 }

@@ -1,11 +1,10 @@
-// An ugly sweater that knits itself, stitch by stitch, while the knitter asks mathematical questions about it.
+// An ugly sweater knitted on screen from one thread, loop by loop, while the knitter asks short questions.
 import './style.css';
 import {
   AROUND,
   BAND_TYPES,
   BODY_LEFT,
   PREFERRED_HEIGHT,
-  TYPE_NAMES,
   W,
   generate,
   int,
@@ -16,66 +15,45 @@ import {
   type Rng,
 } from './patterns';
 
-const H = 83; // rows, row 0 at the hem
-const HEM = 6;
-const ROW_RATIO = 0.86; // a knitted stitch is a little wider than tall
+const H = 40; // rows, row 0 at the hem
+const HEM = 3;
+const SLEEVE_ROW = 25; // the sleeves start here and go straight out, so every row is one unbroken run
+const BODY_RIGHT = BODY_LEFT + AROUND / 2;
 
-function el<T extends HTMLElement>(selector: string): T {
+function el<T extends Element>(selector: string): T {
   const found = document.querySelector<T>(selector);
   if (found === null) throw new Error(`Missing ${selector} in index.html`);
   return found;
 }
 
-// ---- The shape: which cells of the W x H grid are sweater, and which of those are ribbing.
+// ---- The shape: which cells are sweater, and which of those are ribbing.
 
 const PLAIN = 1;
-const KNIT_RIB = 2;
-const PURL_RIB = 3;
-
-const SLEEVE: [number, number][] = [
-  [76, 50],
-  [96, 6],
-  [110, 13],
-  [88, 74],
-  [76, 78],
-];
-const NECK = { x: W / 2, y: 85, hole: 10, collar: 13 };
-
-function inPolygon(px: number, py: number, poly: [number, number][]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i] as [number, number];
-    const [xj, yj] = poly[j] as [number, number];
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
+const RIB = 2;
+const RIB_BACK = 3;
 
 function shapeAt(x: number, y: number): number {
+  const cx = x + 0.5;
   const cy = y + 0.5;
-  const cx = x + 0.5 > W / 2 ? x + 0.5 : W - (x + 0.5); // the left half mirrors the right
-  const fromNeck = Math.hypot(cx - NECK.x, cy - NECK.y);
-  if (fromNeck < NECK.hole) return 0;
-  const rib = (n: number): number => (Math.floor(n / 2) & 1 ? PURL_RIB : KNIT_RIB);
-  if (cx < BODY_LEFT + AROUND / 2 && cy < H - (cx - W / 2) * 0.22) {
-    if (fromNeck < NECK.collar) return rib(Math.atan2(cy - NECK.y, x + 0.5 - NECK.x) * NECK.collar);
+  const fromNeck = Math.hypot(cx - W / 2, cy - (H + 1));
+  if (fromNeck < 5) return 0;
+  const rib = (n: number): number => (Math.floor(n / 2) & 1 ? RIB_BACK : RIB);
+  if (cx > BODY_LEFT && cx < BODY_RIGHT) {
+    if (fromNeck < 6.6) return rib(x);
     return y < HEM ? rib(x - BODY_LEFT) : PLAIN;
   }
-  if (inPolygon(cx, cy, SLEEVE)) {
-    // The cuff: the last stitches before the line from (96, 6) to (110, 13).
-    const along = ((cx - 96) * 14 + (cy - 6) * 7) / Math.hypot(14, 7);
-    const away = ((cx - 96) * 7 - (cy - 6) * 14) / Math.hypot(14, 7);
-    return Math.abs(away) < 4.5 ? rib(along) : PLAIN;
-  }
+  const out = cx < BODY_LEFT ? BODY_LEFT - cx : cx - BODY_RIGHT; // how far along the sleeve
+  if (cy > SLEEVE_ROW + out * 0.3 && cy < H - out * 0.12) return out > 11 ? rib(y) : PLAIN;
   return 0;
 }
 
 const shape = new Uint8Array(W * H);
-const order: number[] = []; // the cells in the order they are knitted: row by row, left to right
+const order: number[] = []; // the cells in the order they are knitted: back and forth, as on two needles
 const rowStart: number[] = []; // for each row, how many stitches are knitted before it starts
 for (let y = 0; y < H; y++) {
   rowStart.push(order.length);
-  for (let x = 0; x < W; x++) {
+  for (let i = 0; i < W; i++) {
+    const x = y % 2 === 0 ? i : W - 1 - i;
     const s = shapeAt(x, y);
     shape[y * W + x] = s;
     if (s !== 0) order.push(y * W + x);
@@ -84,156 +62,37 @@ for (let y = 0; y < H; y++) {
 rowStart.push(order.length);
 const TOTAL = order.length;
 
-// ---- The sweater: wools, bands, the colour of every stitch, and the thoughts along the way.
+// ---- The sweater: wools, bands, the colour of every stitch, and the questions along the way.
 
-interface Wool {
-  name: string;
-  hex: string;
-}
-const DARK: Wool[] = [
-  { name: 'red', hex: '#b4232c' },
-  { name: 'green', hex: '#1d6b44' },
-  { name: 'navy', hex: '#22346b' },
-  { name: 'purple', hex: '#5e2b78' },
-  { name: 'teal', hex: '#0f6e70' },
-];
-const LIGHT: Wool[] = [
-  { name: 'cream', hex: '#f3ead6' },
-  { name: 'pink', hex: '#f07fa8' },
-  { name: 'lime', hex: '#b5d334' },
-  { name: 'mustard', hex: '#e0ac2b' },
-  { name: 'turquoise', hex: '#3fc4c0' },
-  { name: 'orange', hex: '#ee7d2c' },
-];
-
-interface Band extends BandPattern {
-  type: BandType;
-  start: number;
-  h: number;
-}
+const BASES = ['#c8323a', '#2f9a5f', '#3d62c4', '#8a45b5', '#1f9a9a'];
+const BRIGHTS = ['#f3ead6', '#f07fa8', '#b5d334', '#e8b22e', '#45cfca', '#f2812e'];
 
 interface Thought {
   row: number;
   q: string;
   a?: string;
-  button?: string;
-  mistake?: boolean;
+  mistake?: boolean; // the answer is a ring around the wrong stitch
 }
 
 interface Sweater {
-  wools: Wool[];
-  bands: Band[];
+  wools: string[];
   colours: Uint8Array; // W * H wool indices
   mistake: number; // the cell of the one wrong stitch
   thoughts: Thought[];
 }
 
-function pickWools(rng: Rng): Wool[] {
-  const base = pick(rng, DARK);
-  const first = pick(rng, LIGHT);
+function pickWools(rng: Rng): string[] {
+  const base = pick(rng, BASES);
+  const first = pick(rng, BRIGHTS);
   const second = pick(
     rng,
-    LIGHT.filter((w) => w !== first),
+    BRIGHTS.filter((w) => w !== first),
   );
   const third = pick(
     rng,
-    [...LIGHT, ...DARK].filter((w) => w !== base && w !== first && w !== second),
+    [...BRIGHTS, ...BASES].filter((w) => w !== base && w !== first && w !== second),
   );
   return [base, first, second, third];
-}
-
-function makeBand(type: BandType, start: number, h: number, rng: Rng, wools: Wool[]): Band {
-  return {
-    type,
-    start,
-    h,
-    ...generate(
-      type,
-      h,
-      rng,
-      wools.map((w) => w.name),
-    ),
-  };
-}
-
-function paint(sweater: Sweater): void {
-  const { colours, bands } = sweater;
-  // Between the bands: one solid row and one row of every other stitch.
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) colours[y * W + x] = 0;
-  }
-  for (const band of bands) {
-    for (let r = 0; r < band.h; r++) {
-      colours.set(band.cells.subarray(r * W, (r + 1) * W), (band.start + r) * W);
-    }
-    const y = band.start + band.h;
-    if (y + 1 < H) {
-      for (let x = 0; x < W; x++) {
-        colours[y * W + x] = 3;
-        colours[(y + 1) * W + x] = x & 1 ? 3 : 0;
-      }
-    }
-  }
-  for (let i = 0; i < W * H; i++) if (shape[i] !== PLAIN) colours[i] = 2;
-}
-
-function placeMistake(sweater: Sweater, rng: Rng, fromRow: number): void {
-  for (;;) {
-    const cell = int(rng, Math.max(fromRow, HEM) * W, W * (H - 6) - 1);
-    if (shape[cell] !== PLAIN) continue;
-    sweater.mistake = cell;
-    sweater.colours[cell] = ((sweater.colours[cell] ?? 0) + int(rng, 1, 3)) % 4;
-    return;
-  }
-}
-
-function collectThoughts(sweater: Sweater): void {
-  const mx = sweater.mistake % W;
-  const my = Math.floor(sweater.mistake / W);
-  const before = (rowStart[52] ?? 0).toLocaleString('en');
-  const thoughts: Thought[] = [
-    {
-      row: 0,
-      q: `Cast on ${AROUND}. How many stitches from here until it is a sweater?`,
-      a: `${TOTAL.toLocaleString('en')} on the side you can see. About twice that with the back.`,
-    },
-    { row: 3, q: 'Knit 2, purl 2, knit 2, purl 2. Is a row of ribbing just a number written in binary?' },
-    {
-      row: 9,
-      q: 'Four openings: hem, neck, two cuffs. So does a sweater have four holes?',
-      a: 'Three. Stretch the hem wide and press the sweater flat: a disc, with three holes in it.',
-    },
-    {
-      row: 34,
-      q: 'Knitting in the round: is this row 35, or am I still on row 1 of one long spiral?',
-      a: 'One spiral. I am 34 turns up it.',
-    },
-    {
-      row: 52,
-      q: 'It is one thread from the cast-on to here. So is the whole sweater one enormous knot?',
-      a: `No. Pull the end and all ${before} stitches so far run back into a straight thread. A real knot would not let go.`,
-    },
-    {
-      row: 78,
-      q: 'At the shoulders I lose stitches at the same pace on every row. What shape is that edge?',
-      a: 'A straight line. The same step every row, as always.',
-    },
-    {
-      row: H,
-      q: 'There is one wrong stitch in this sweater. Would anyone ever find it?',
-      a: `Row ${my + 1}, stitch ${mx + 1} from the left.`,
-      button: 'Find it',
-      mistake: true,
-    },
-    { row: H, q: 'Is it ugly enough?' },
-  ];
-  for (const band of sweater.bands) {
-    for (const t of band.thoughts) thoughts.push({ row: band.start + t.dr, q: t.q, a: t.a });
-  }
-  sweater.thoughts = thoughts
-    .map((t, i) => ({ t, i }))
-    .sort((p, q) => p.t.row - q.t.row || p.i - q.i)
-    .map((p) => p.t);
 }
 
 function designSweater(seed: number): Sweater {
@@ -244,92 +103,161 @@ function designSweater(seed: number): Sweater {
     const j = int(rng, 0, i);
     [types[i], types[j]] = [types[j] as BandType, types[i] as BandType];
   }
-  const bands: Band[] = [];
+  const colours = new Uint8Array(W * H);
+  const thoughts: Thought[] = [
+    { row: 0, q: 'How many stitches in a sweater?', a: `${TOTAL.toLocaleString('en')}. Front only.` },
+    { row: SLEEVE_ROW + 2, q: 'How many holes has a sweater?', a: 'Three.' },
+    { row: H - 5, q: 'One thread. Is it a knot?', a: 'No. Pull the end.' },
+  ];
   for (let y = HEM, n = 0; y < H; n++) {
     const type = types[n % types.length] as BandType;
     const left = H - y;
     let h = PREFERRED_HEIGHT[type];
-    if (left - h - 2 < 8) h = left;
-    bands.push(makeBand(type, y, h, rng, wools));
-    y += h + 2;
+    if (left - h - 1 < 6) h = left;
+    const band: BandPattern = generate(type, h, rng);
+    colours.set(band.cells, y * W);
+    for (const t of band.thoughts) thoughts.push({ row: y + t.dr, q: t.q, a: t.a });
+    y += h;
+    if (y < H) colours.fill(3, y * W, ++y * W); // one plain row between two bands
   }
-  const sweater: Sweater = { wools, bands, colours: new Uint8Array(W * H), mistake: 0, thoughts: [] };
-  paint(sweater);
-  placeMistake(sweater, rng, HEM);
-  collectThoughts(sweater);
-  return sweater;
+  for (let i = 0; i < W * H; i++) if (shape[i] !== PLAIN) colours[i] = 2;
+  let mistake = 0;
+  do mistake = int(rng, HEM * W, W * (H - 6));
+  while (shape[mistake] !== PLAIN || mistake % W < BODY_LEFT || mistake % W >= BODY_RIGHT);
+  colours[mistake] = ((colours[mistake] ?? 0) + int(rng, 1, 3)) % 4;
+  thoughts.sort((p, q) => p.row - q.row);
+  thoughts.push({ row: H, q: 'One stitch is wrong. Which?', mistake: true }, { row: H, q: 'Is it ugly enough?' });
+  return { wools, colours, mistake, thoughts };
 }
 
-// ---- The page.
+// ---- The page: two canvases (the fabric, and what moves over it) and one line of text.
 
 const app = el<HTMLElement>('#app');
 app.innerHTML = `
-  <header>
-    <h1>Ugly sweater</h1>
-    <p>It knits itself, one stitch at a time. The knitter cannot stop asking questions.</p>
-  </header>
-  <section class="work">
-    <div class="frame">
-      <canvas aria-label="A sweater being knitted, row by row"></canvas>
-      <span class="needle" hidden></span>
-      <span class="ring" hidden></span>
-    </div>
-    <div class="tools">
-      <button type="button" data-do="new">Knit another</button>
-      <button type="button" data-do="speed" aria-pressed="false">Knit faster</button>
-      <button type="button" data-do="save">Save picture</button>
-      <span class="count" aria-hidden="true"></span>
-    </div>
-  </section>
-  <section class="mind">
-    <h2>What the knitter asks</h2>
-    <ol class="thoughts" aria-live="polite"></ol>
-  </section>
-  <section class="pattern">
-    <h2>The pattern, from the neck down</h2>
-    <ol class="bands"></ol>
-    <p class="hint">Change a band and the sweater is unravelled down to it.</p>
-  </section>
-  <footer>
-    After a story in <cite>Surely You're Joking, Mr. Feynman!</cite>: he overhears two students working out how to
-    make a straight line and where two lines will meet, and takes it for analytic geometry. They are knitting
-    argyle socks.
-  </footer>
+  <canvas class="fabric" role="img" aria-label="A sweater being knitted from one thread, loop by loop"></canvas>
+  <canvas class="hands" aria-hidden="true"></canvas>
+  <p class="thought" aria-live="polite"><span class="q"></span><span class="a"></span></p>
+  <nav>
+    <button type="button" data-do="speed" aria-pressed="false" aria-label="Knit faster" title="Knit faster">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z" /></svg>
+    </button>
+    <button type="button" data-do="new" aria-label="Unravel and knit another" title="Unravel and knit another">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l1.9.7A5 5 0 1 0 12 7v3L7.5 6 12 2z" /></svg>
+    </button>
+  </nav>
 `;
 
-const canvas = el<HTMLCanvasElement>('canvas');
-const frame = el<HTMLElement>('.frame');
-const needle = el<HTMLElement>('.needle');
-const ring = el<HTMLElement>('.ring');
-const bandList = el<HTMLElement>('.bands');
-const thoughtList = el<HTMLElement>('.thoughts');
-const counter = el<HTMLElement>('.count');
+const fabricCanvas = el<HTMLCanvasElement>('.fabric');
+const handsCanvas = el<HTMLCanvasElement>('.hands');
+const thoughtBox = el<HTMLElement>('.thought');
+const qBox = el<HTMLElement>('.q');
+const aBox = el<HTMLElement>('.a');
 const speedButton = el<HTMLButtonElement>('[data-do="speed"]');
-const maybeContext = canvas.getContext('2d');
-if (maybeContext === null) throw new Error('No 2D canvas here');
-const ctx = maybeContext;
+
+function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const found = canvas.getContext('2d');
+  if (found === null) throw new Error('No 2D canvas here');
+  return found;
+}
+const fabric = context(fabricCanvas);
+const hands = context(handsCanvas);
 
 const params = new URLSearchParams(location.search);
-const still = params.has('instant') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-document.documentElement.classList.toggle('still', still);
-// With ?instant&rows=40 the sweater stops, half done, at that row.
-const stopAt = rowStart[Number(params.get('rows') ?? H)] ?? TOTAL;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let seed = Number(params.get('seed')) || Math.floor(Math.random() * 1e6) + 1;
-let sweater = designSweater(seed);
-let done = 0; // stitches knitted so far
-let unravelTo: number | null = null;
-let shown = 0; // thoughts on the page
+let sweater = designSweater(Number(params.get('seed')) || Math.floor(Math.random() * 1e6) + 1);
+let done = 0; // stitches knitted so far; the fraction is the loop being made
+let unravelling: Sweater | null = null; // the next sweater, waiting for this one to be pulled out
 let fast = false;
-let cw = 8;
-let ch = 7;
 
-// ---- Drawing.
+// Geometry, in canvas pixels. One stitch is cw wide, one row ch tall, and a loop reaches up into the next row.
+let cw = 12;
+let ch = 9;
+let ox = 0;
+let oy = 0;
+const LOOP = 1.7; // how tall a loop is, in rows
+const LEAN = 0.27; // how far the legs of a loop lean
+
+function fit(): void {
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.round(innerWidth * dpr);
+  const height = Math.round(innerHeight * dpr);
+  for (const canvas of [fabricCanvas, handsCanvas]) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const top = height * 0.2; // room for the question
+  cw = Math.min((width * 0.94) / W, (height - top) / ((H + 5) * 0.76));
+  ch = cw * 0.76;
+  ox = (width - W * cw) / 2;
+  oy = top + (height - top - (H + 2) * ch) / 2;
+  drawFabric();
+}
+
+/** A point of the thread: s runs from 0 to 1 along the loop of one stitch, left to right. */
+function threadAt(cell: number, s: number): [number, number] {
+  const x = ox + ((cell % W) + s + LEAN * Math.sin(4 * Math.PI * s)) * cw;
+  const y = oy + (H - Math.floor(cell / W)) * ch - ((1 - Math.cos(2 * Math.PI * s)) / 2) * LOOP * ch;
+  return [x, y];
+}
 
 function shade(hex: string, by: number): string {
   const n = parseInt(hex.slice(1), 16);
   const part = (shift: number): number => Math.round(((n >> shift) & 255) * by);
   return `rgb(${part(16)} ${part(8)} ${part(0)})`;
+}
+
+function woolOf(cell: number): string {
+  const hex = sweater.wools[sweater.colours[cell] ?? 0] ?? '#ffffff';
+  return shape[cell] === RIB_BACK ? shade(hex, 0.72) : hex;
+}
+
+/** Draws a piece of the thread of one stitch: s from 0 to 1 runs along its loop, left to right. */
+function strokeThread(ctx: CanvasRenderingContext2D, cell: number, from: number, to: number): void {
+  const steps = Math.max(2, Math.ceil(16 * (to - from)));
+  const wool = woolOf(cell);
+  const trace = (): void => {
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const [x, y] = threadAt(cell, from + ((to - from) * i) / steps);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = shade(wool, 0.38);
+  ctx.lineWidth = cw * 0.54;
+  trace();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = wool;
+  ctx.lineWidth = cw * 0.4;
+  trace();
+  ctx.strokeStyle = 'rgb(255 255 255 / 0.22)'; // a little light along the thread
+  ctx.lineWidth = cw * 0.1;
+  trace();
+}
+
+/**
+ * Adds one finished stitch to the fabric. A loop is pulled through the loop under it: the two ends of its thread
+ * lie behind the legs of the row below, and its own legs lie in front of that row's heads.
+ */
+function knit(position: number): void {
+  const cell = cellOf(position);
+  strokeThread(fabric, cell, 0, 1);
+  if (cell >= W) {
+    for (const dx of [-1, 0, 1]) {
+      const x = (cell % W) + dx;
+      const under = cell - W + dx;
+      if (x < 0 || x >= W || shape[under] === 0) continue;
+      if (dx >= 0) strokeThread(fabric, under, 0.2, 0.38);
+      if (dx <= 0) strokeThread(fabric, under, 0.62, 0.8);
+    }
+  }
+  strokeThread(fabric, cell, 0.1, 0.9);
+  const before = position > 0 ? cellOf(position - 1) : -1;
+  if (Math.abs(before - cell) === 1) strokeThread(fabric, before, 0.1, 0.9);
 }
 
 function cellOf(position: number): number {
@@ -338,206 +266,219 @@ function cellOf(position: number): number {
   return cell;
 }
 
-function drawStitch(position: number): void {
-  const cell = cellOf(position);
-  const x = (cell % W) * cw;
-  const y = (H - 1 - Math.floor(cell / W)) * ch;
-  const hex = sweater.wools[sweater.colours[cell] ?? 0]?.hex ?? '#000000';
-  ctx.fillStyle = shade(hex, 0.62);
-  ctx.fillRect(x, y, cw, ch);
-  ctx.lineWidth = cw * 0.34;
-  ctx.beginPath();
-  if (shape[cell] === PURL_RIB) {
-    ctx.strokeStyle = shade(hex, 0.8);
-    ctx.moveTo(x + cw * 0.2, y + ch * 0.6);
-    ctx.quadraticCurveTo(x + cw * 0.5, y + ch * 0.2, x + cw * 0.8, y + ch * 0.6);
-  } else {
-    ctx.strokeStyle = hex;
-    ctx.moveTo(x + cw * 0.22, y + ch * 0.22);
-    ctx.lineTo(x + cw * 0.5, y + ch * 0.8);
-    ctx.lineTo(x + cw * 0.78, y + ch * 0.22);
+let drawn = 0; // whole stitches on the fabric canvas
+function drawFabric(): void {
+  fabric.clearRect(0, 0, fabricCanvas.width, fabricCanvas.height);
+  drawn = 0;
+  extendFabric();
+}
+function extendFabric(): void {
+  const whole = Math.max(0, Math.floor(done));
+  if (drawn > whole) {
+    drawFabric(); // loops overlap their neighbours, so pulling some out means drawing the rest again
+    return;
   }
-  ctx.stroke();
+  while (drawn < whole) knit(drawn++);
 }
 
-function eraseStitch(position: number): void {
-  const cell = cellOf(position);
-  ctx.clearRect((cell % W) * cw, (H - 1 - Math.floor(cell / W)) * ch, cw, ch);
+// ---- What moves: the loop being made, the needles, the yarn balls and the thread running to them.
+
+let spin = 0;
+
+function ballPlace(index: number): [number, number, number] {
+  const r = cw * 2.6;
+  const side = index < 2 ? -1 : 1;
+  const step = index % 2;
+  const x = ox + (side < 0 ? BODY_LEFT - 4.5 - step * 6.5 : BODY_RIGHT + 4.5 + step * 6.5) * cw;
+  return [x, oy + (H - 1.5 - step * 2.5) * ch, r];
 }
 
-function fit(): void {
-  const dpr = window.devicePixelRatio || 1;
-  const size = Math.max(3, Math.floor((frame.clientWidth * dpr) / W));
-  if (size === cw && canvas.width === W * cw) return;
-  cw = size;
-  ch = Math.round(cw * ROW_RATIO);
-  canvas.width = W * cw;
-  canvas.height = H * ch;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let i = 0; i < done; i++) drawStitch(i);
-}
-
-function place(marker: HTMLElement, cell: number): void {
-  marker.style.left = `${(((cell % W) + 0.5) / W) * 100}%`;
-  marker.style.top = `${((H - 1 - Math.floor(cell / W) + 0.5) / H) * 100}%`;
-}
-
-// ---- Thoughts.
-
-function addThought(thought: Thought): void {
-  const item = document.createElement('li');
-  const q = document.createElement('p');
-  q.className = 'q';
-  q.textContent = thought.q;
-  item.append(q);
-  if (thought.a !== undefined) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = thought.button ?? 'Work it out';
-    const a = document.createElement('p');
-    a.className = 'a';
-    a.textContent = thought.a;
-    a.hidden = true;
-    button.addEventListener('click', () => {
-      button.remove();
-      a.hidden = false;
-      if (thought.mistake === true) {
-        place(ring, sweater.mistake);
-        ring.hidden = false;
-      }
-    });
-    item.append(button, a);
+function drawBall(index: number, turning: boolean): void {
+  const [x, y, r] = ballPlace(index);
+  const wool = sweater.wools[index] ?? '#ffffff';
+  hands.save();
+  hands.translate(x, y);
+  hands.fillStyle = shade(wool, 0.38);
+  hands.beginPath();
+  hands.arc(0, 0, r + cw * 0.09, 0, 2 * Math.PI);
+  hands.fill();
+  hands.fillStyle = wool;
+  hands.beginPath();
+  hands.arc(0, 0, r, 0, 2 * Math.PI);
+  hands.fill();
+  hands.clip();
+  hands.rotate(index * 1.3 + (turning ? spin : 0));
+  hands.strokeStyle = shade(wool, 0.7);
+  hands.lineWidth = cw * 0.12;
+  for (let i = 0; i < 7; i++) {
+    hands.rotate(0.9);
+    for (const squash of [0.25, 0.55, 0.85]) {
+      hands.beginPath();
+      hands.ellipse(0, 0, r, r * squash, 0, 0, 2 * Math.PI);
+      hands.stroke();
+    }
   }
-  thoughtList.prepend(item); // the newest on top
+  hands.restore();
 }
 
-/** Keeps on the page exactly the thoughts whose row has been reached. */
-function syncThoughts(limit: number): void {
-  const due = (t: Thought | undefined): boolean => t !== undefined && (rowStart[t.row] ?? TOTAL) <= limit;
-  while (shown > 0 && !due(sweater.thoughts[shown - 1])) {
-    thoughtList.firstElementChild?.remove();
-    shown--;
-    ring.hidden = true;
+function drawNeedle(tipX: number, tipY: number, angle: number): void {
+  const length = cw * 11;
+  hands.save();
+  hands.translate(tipX, tipY);
+  hands.rotate(angle);
+  hands.lineCap = 'round';
+  hands.strokeStyle = '#3a2c1c';
+  hands.lineWidth = cw * 0.52;
+  hands.beginPath();
+  hands.moveTo(-cw * 1.2, 0);
+  hands.lineTo(length, 0);
+  hands.stroke();
+  hands.strokeStyle = '#ecd9a4';
+  hands.lineWidth = cw * 0.36;
+  hands.stroke();
+  hands.fillStyle = '#ecd9a4';
+  hands.strokeStyle = '#3a2c1c';
+  hands.lineWidth = cw * 0.08;
+  hands.beginPath();
+  hands.arc(length, 0, cw * 0.55, 0, 2 * Math.PI);
+  hands.fill();
+  hands.stroke();
+  hands.restore();
+}
+
+function drawHands(now: number): void {
+  hands.clearRect(0, 0, handsCanvas.width, handsCanvas.height);
+  const working = done < TOTAL;
+  const whole = Math.min(Math.floor(done), TOTAL - 1);
+  const cell = cellOf(whole);
+  const current = sweater.colours[cell] ?? 0;
+  for (let i = 0; i < 4; i++) drawBall(i, working && i === current);
+
+  if (ring > 0) {
+    const [x, y] = threadAt(sweater.mistake, 0.5);
+    hands.strokeStyle = '#ffffff';
+    hands.lineWidth = cw * 0.22;
+    hands.beginPath();
+    hands.arc(x, y + LOOP * ch * 0.5, cw * (1.6 + 0.25 * Math.sin(now / 250)), 0, 2 * Math.PI);
+    hands.stroke();
   }
-  if (unravelTo !== null) return;
-  for (let t = sweater.thoughts[shown]; t !== undefined && due(t); t = sweater.thoughts[shown]) {
-    addThought(t);
-    shown++;
+  if (!working && unravelling === null) return;
+
+  // The loop being made, and the thread from it to its ball.
+  const part = unravelling === null ? Math.max(0.02, done - whole) : 0.5;
+  const backwards = Math.floor(cell / W) % 2 === 1;
+  if (unravelling === null) strokeThread(hands, cell, backwards ? 1 - part : 0, backwards ? 1 : part);
+  const [x, y] = threadAt(cell, backwards ? 1 - part : part);
+  const [bx, by, br] = ballPlace(current);
+  const wool = woolOf(cell);
+  const from: [number, number] = [bx, by - br * 0.9];
+  const sag = Math.abs(x - bx) * 0.25 + cw * 3;
+  for (const [style, width] of [
+    [shade(wool, 0.38), cw * 0.54],
+    [wool, cw * 0.4],
+  ] as const) {
+    hands.strokeStyle = style;
+    hands.lineWidth = width;
+    hands.lineCap = 'round';
+    hands.beginPath();
+    hands.moveTo(x, y);
+    hands.quadraticCurveTo((x + from[0]) / 2, Math.max(y, from[1]) + sag, from[0], from[1]);
+    hands.stroke();
+  }
+  if (unravelling !== null) return;
+
+  // Two needles, crossed where the loop is made. They rock a little with every stitch.
+  const rock = Math.sin((done - whole) * 2 * Math.PI) * 0.07;
+  const tipY = oy + (H - Math.floor(cell / W) - LOOP + 0.35) * ch;
+  const tipX = ox + ((cell % W) + 0.5) * cw;
+  drawNeedle(tipX, tipY, backwards ? 0.12 - rock : Math.PI - 0.12 + rock);
+  drawNeedle(tipX, tipY, backwards ? Math.PI + 0.5 + rock : -0.5 - rock);
+}
+
+// ---- The questions: one at a time, the answer a moment later.
+
+const waiting: Thought[] = [];
+let asked = 0; // thoughts already handed to the queue
+let showing: { thought: Thought; since: number } | null = null;
+let ring = 0; // above zero while the wrong stitch is circled
+
+function resetThoughts(): void {
+  waiting.length = 0;
+  asked = 0;
+  showing = null;
+  ring = 0;
+  thoughtBox.classList.remove('on', 'answered');
+}
+
+function think(now: number): void {
+  for (let t = sweater.thoughts[asked]; t !== undefined && (rowStart[t.row] ?? TOTAL) <= done; t = sweater.thoughts[asked]) {
+    waiting.push(t);
+    asked++;
+  }
+  const pace = fast ? 0.35 : 1;
+  if (showing !== null) {
+    const age = (now - showing.since) / pace;
+    const { thought } = showing;
+    if (age > 2400 && !thoughtBox.classList.contains('answered')) {
+      thoughtBox.classList.add('answered');
+      if (thought.mistake === true) ring = 1;
+    }
+    const last = asked === sweater.thoughts.length && waiting.length === 0;
+    if (age > (thought.a === undefined && thought.mistake !== true ? 4200 : 5600) && !last) {
+      thoughtBox.classList.remove('on', 'answered');
+      if (age > 6200) showing = null;
+    }
+  }
+  if (fast && waiting.length > 1) waiting.splice(0, waiting.length - 1); // too quick to ask everything
+  const next = showing === null ? waiting.shift() : undefined;
+  if (next !== undefined) {
+    showing = { thought: next, since: now };
+    qBox.textContent = next.q;
+    aBox.textContent = next.a ?? '';
+    thoughtBox.classList.add('on');
   }
 }
 
-// ---- The list of bands, with a way to change each.
+// ---- Time.
 
-function renderBands(): void {
-  bandList.replaceChildren(
-    ...sweater.bands
-      .map((band, index) => {
-        const item = document.createElement('li');
-        const label = document.createElement('span');
-        label.textContent = band.label;
-        const select = document.createElement('select');
-        select.setAttribute('aria-label', `Kind of band ${index + 1} from the hem`);
-        for (const type of BAND_TYPES) select.add(new Option(TYPE_NAMES[type], type, false, type === band.type));
-        select.addEventListener('change', () => changeBand(index, select.value as BandType));
-        const again = document.createElement('button');
-        again.type = 'button';
-        again.textContent = 'Other numbers';
-        again.addEventListener('click', () => changeBand(index, band.type));
-        item.append(label, select, again);
-        return item;
-      })
-      .reverse(),
-  );
-}
-
-function changeBand(index: number, type: BandType): void {
-  const old = sweater.bands[index];
-  if (old === undefined) return;
-  const rng = mulberry32(Math.floor(Math.random() * 2 ** 32));
-  sweater.bands[index] = makeBand(type, old.start, old.h, rng, sweater.wools);
-  const mistakeRow = Math.floor(sweater.mistake / W);
-  const kept = sweater.mistake;
-  const keptColour = sweater.colours[kept] ?? 0;
-  paint(sweater);
-  if (mistakeRow >= old.start) placeMistake(sweater, rng, old.start);
-  else sweater.colours[kept] = keptColour;
-  const from = rowStart[old.start] ?? 0;
-  syncThoughts(Math.min(done, from - 1)); // forget what was asked from this band up
-  collectThoughts(sweater);
-  if (done > from) unravelTo = Math.min(unravelTo ?? done, from);
-  renderBands();
-  if (still) step(Infinity);
-}
-
-// ---- Knitting.
-
-function step(stitches: number): void {
-  if (unravelTo !== null) {
-    const target = Math.max(unravelTo, done - stitches * 5);
-    while (done > target) eraseStitch(--done);
-    if (done <= unravelTo) unravelTo = null;
-    if (unravelTo !== null) return;
-    if (!still) return;
-  }
-  const target = Math.min(still ? stopAt : TOTAL, done + stitches);
-  while (done < target) drawStitch(done++);
-  syncThoughts(done);
+function start(next: Sweater): void {
+  sweater = next;
+  done = 0;
+  unravelling = null;
+  resetThoughts();
+  drawFabric();
 }
 
 let last = performance.now();
-let owed = 0;
 function tick(now: number): void {
-  owed += (Math.min(now - last, 100) / 1000) * (fast ? 1500 : 190);
+  const dt = Math.max(0, Math.min(now - last, 100)) / 1000; // the first frame can be stamped before `last`
   last = now;
-  const whole = Math.floor(owed);
-  owed -= whole;
-  if (whole > 0 && (done < TOTAL || unravelTo !== null)) step(whole);
-  needle.hidden = done >= TOTAL || done === 0;
-  if (!needle.hidden) place(needle, cellOf(done - 1));
-  needle.classList.toggle('back', unravelTo !== null);
-  counter.textContent = `${done.toLocaleString('en')} of ${TOTAL.toLocaleString('en')} stitches`;
+  if (unravelling !== null) {
+    done = Math.max(0, done - dt * Math.max(600, TOTAL * 0.9));
+    if (done === 0) start(unravelling);
+  } else if (done < TOTAL) {
+    done = Math.min(TOTAL, done + dt * (fast ? 110 : 19));
+    spin += dt * (fast ? 9 : 2.5);
+  }
+  extendFabric();
+  if (unravelling === null) think(now);
+  drawHands(now);
   requestAnimationFrame(tick);
 }
 
-function start(newSeed: number): void {
-  seed = newSeed;
-  sweater = designSweater(seed);
-  done = 0;
-  unravelTo = null;
-  shown = 0;
-  ring.hidden = true;
-  thoughtList.replaceChildren();
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  renderBands();
-  const url = new URL(location.href);
-  url.searchParams.set('seed', String(seed));
-  history.replaceState(null, '', url);
-  if (still) step(Infinity);
-}
-
-el<HTMLButtonElement>('[data-do="new"]').addEventListener('click', () => start(Math.floor(Math.random() * 1e6) + 1));
+el<HTMLButtonElement>('[data-do="new"]').addEventListener('click', () => {
+  const next = designSweater(Math.floor(Math.random() * 1e6) + 1);
+  resetThoughts();
+  if (still || done === 0) start(next);
+  else unravelling = next;
+  if (still) done = TOTAL;
+});
 speedButton.addEventListener('click', () => {
   fast = !fast;
   speedButton.setAttribute('aria-pressed', String(fast));
 });
-el<HTMLButtonElement>('[data-do="save"]').addEventListener('click', () => {
-  const picture = document.createElement('canvas');
-  const margin = cw * 4;
-  picture.width = canvas.width + 2 * margin;
-  picture.height = canvas.height + 2 * margin;
-  const pen = picture.getContext('2d');
-  if (pen === null) return;
-  pen.fillStyle = '#f4eee1';
-  pen.fillRect(0, 0, picture.width, picture.height);
-  pen.drawImage(canvas, margin, margin);
-  const link = document.createElement('a');
-  link.download = `ugly-sweater-${seed}.png`;
-  link.href = picture.toDataURL('image/png');
-  link.click();
-});
 
-new ResizeObserver(fit).observe(frame);
+addEventListener('resize', fit);
+if (still) done = TOTAL;
 fit();
-start(seed);
 requestAnimationFrame(tick);
