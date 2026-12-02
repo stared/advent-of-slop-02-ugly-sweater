@@ -283,7 +283,8 @@ function extendFabric(): void {
 
 // ---- What moves: the loop being made, the needles, the yarn balls and the thread running to them.
 
-let spin = 0;
+const ballTurn: number[] = [0, 0, 0, 0];
+const ballSpeed: number[] = [0, 0, 0, 0];
 
 function ballPlace(index: number): [number, number, number] {
   const r = cw * 2.6;
@@ -293,7 +294,7 @@ function ballPlace(index: number): [number, number, number] {
   return [x, oy + (H - 1.5 - step * 2.5) * ch, r];
 }
 
-function drawBall(index: number, turning: boolean): void {
+function drawBall(index: number): void {
   const [x, y, r] = ballPlace(index);
   const wool = sweater.wools[index] ?? '#ffffff';
   hands.save();
@@ -307,7 +308,7 @@ function drawBall(index: number, turning: boolean): void {
   hands.arc(0, 0, r, 0, 2 * Math.PI);
   hands.fill();
   hands.clip();
-  hands.rotate(index * 1.3 + (turning ? spin : 0));
+  hands.rotate(index * 1.3 + (ballTurn[index] ?? 0));
   hands.strokeStyle = shade(wool, 0.7);
   hands.lineWidth = cw * 0.12;
   for (let i = 0; i < 7; i++) {
@@ -346,53 +347,76 @@ function drawNeedle(tipX: number, tipY: number, angle: number): void {
   hands.restore();
 }
 
-function drawHands(now: number): void {
+// The point where the needles meet. It glides after the stitch being made instead of jumping from one to the next.
+const tip = { x: 0, y: 0, placed: false };
+
+function drawStrand(index: number, lively: boolean): void {
+  const [bx, by, br] = ballPlace(index);
+  const wool = sweater.wools[index] ?? '#ffffff';
+  const sag = Math.abs(tip.x - bx) * 0.2 + cw * 2.5;
+  for (const [style, width] of [
+    [shade(wool, 0.38), cw * 0.54],
+    [lively ? wool : shade(wool, 0.8), cw * 0.4],
+  ] as const) {
+    hands.strokeStyle = style;
+    hands.lineWidth = width;
+    hands.lineCap = 'round';
+    hands.beginPath();
+    hands.moveTo(tip.x, tip.y);
+    hands.quadraticCurveTo((tip.x + bx) / 2, Math.max(tip.y, by) + sag, bx, by - br * 0.9);
+    hands.stroke();
+  }
+}
+
+function drawHands(now: number, dt: number): void {
   hands.clearRect(0, 0, handsCanvas.width, handsCanvas.height);
   const working = done < TOTAL;
   const whole = Math.min(Math.floor(done), TOTAL - 1);
   const cell = cellOf(whole);
   const current = sweater.colours[cell] ?? 0;
-  for (let i = 0; i < 4; i++) drawBall(i, working && i === current);
+  const busy = working || unravelling !== null;
+
+  // Each ball turns while its wool is being used, and slows down gently when it is not.
+  for (let i = 0; i < 4; i++) {
+    const wanted = busy && i === current ? (fast || unravelling !== null ? 7 : 2.2) : 0;
+    ballSpeed[i] = (ballSpeed[i] ?? 0) + (wanted - (ballSpeed[i] ?? 0)) * Math.min(1, dt * 3);
+    ballTurn[i] = (ballTurn[i] ?? 0) + (ballSpeed[i] ?? 0) * dt * (unravelling !== null ? -1 : 1);
+  }
 
   if (ring > 0) {
     const [x, y] = threadAt(sweater.mistake, 0.5);
     hands.strokeStyle = '#ffffff';
     hands.lineWidth = cw * 0.22;
     hands.beginPath();
-    hands.arc(x, y + LOOP * ch * 0.5, cw * (1.6 + 0.25 * Math.sin(now / 250)), 0, 2 * Math.PI);
+    hands.arc(x, y + LOOP * ch * 0.5, cw * (1.6 + 0.2 * Math.sin(now / 400)), 0, 2 * Math.PI);
     hands.stroke();
   }
-  if (!working && unravelling === null) return;
+  if (!busy) {
+    for (let i = 0; i < 4; i++) drawBall(i);
+    tip.placed = false;
+    return;
+  }
 
-  // The loop being made, and the thread from it to its ball.
-  const part = unravelling === null ? Math.max(0.02, done - whole) : 0.5;
+  const part = done - whole;
   const backwards = Math.floor(cell / W) % 2 === 1;
-  if (unravelling === null) strokeThread(hands, cell, backwards ? 1 - part : 0, backwards ? 1 : part);
-  const [x, y] = threadAt(cell, backwards ? 1 - part : part);
-  const [bx, by, br] = ballPlace(current);
-  const wool = woolOf(cell);
-  const from: [number, number] = [bx, by - br * 0.9];
-  const sag = Math.abs(x - bx) * 0.25 + cw * 3;
-  for (const [style, width] of [
-    [shade(wool, 0.38), cw * 0.54],
-    [wool, cw * 0.4],
-  ] as const) {
-    hands.strokeStyle = style;
-    hands.lineWidth = width;
-    hands.lineCap = 'round';
-    hands.beginPath();
-    hands.moveTo(x, y);
-    hands.quadraticCurveTo((x + from[0]) / 2, Math.max(y, from[1]) + sag, from[0], from[1]);
-    hands.stroke();
-  }
+  const wantX = ox + ((cell % W) + (backwards ? 1 - part : part)) * cw;
+  const wantY = oy + (H - Math.floor(cell / W) - LOOP + 0.3) * ch;
+  const ease = tip.placed ? Math.min(1, dt * 14) : 1;
+  tip.x += (wantX - tip.x) * ease;
+  tip.y += (wantY - tip.y) * ease;
+  tip.placed = true;
+
+  // All four wools hang from the needles the whole time, as in colourwork. The one in use is drawn last.
+  for (let i = 0; i < 4; i++) if (i !== current) drawStrand(i, false);
+  drawStrand(current, true);
+  for (let i = 0; i < 4; i++) drawBall(i);
   if (unravelling !== null) return;
 
-  // Two needles, crossed where the loop is made. They rock a little with every stitch.
-  const rock = Math.sin((done - whole) * 2 * Math.PI) * 0.07;
-  const tipY = oy + (H - Math.floor(cell / W) - LOOP + 0.35) * ch;
-  const tipX = ox + ((cell % W) + 0.5) * cw;
-  drawNeedle(tipX, tipY, backwards ? 0.12 - rock : Math.PI - 0.12 + rock);
-  drawNeedle(tipX, tipY, backwards ? Math.PI + 0.5 + rock : -0.5 - rock);
+  // The loop being made, then two needles held from above, swaying slowly.
+  strokeThread(hands, cell, backwards ? 1 - Math.max(0.02, part) : 0, backwards ? 1 : Math.max(0.02, part));
+  const sway = Math.sin(now / 900) * 0.035;
+  drawNeedle(tip.x, tip.y, Math.PI + 0.42 + sway);
+  drawNeedle(tip.x, tip.y, -0.42 + sway);
 }
 
 // ---- The questions: one at a time, the answer a moment later.
@@ -458,11 +482,10 @@ function tick(now: number): void {
     if (done === 0) start(unravelling);
   } else if (done < TOTAL) {
     done = Math.min(TOTAL, done + dt * (fast ? 110 : 19));
-    spin += dt * (fast ? 9 : 2.5);
   }
   extendFabric();
   if (unravelling === null) think(now);
-  drawHands(now);
+  drawHands(now, dt);
   requestAnimationFrame(tick);
 }
 
