@@ -218,7 +218,7 @@ const wantedForm = params.get('form') as FormName | null;
 let sweater = designSweater(
   Number(params.get('seed')) || newSeed(),
   WOOLS.slice(0, 4),
-  FORMS[wantedForm !== null && FORM_NAMES.includes(wantedForm) ? wantedForm : 'him'],
+  FORMS[wantedForm !== null && FORM_NAMES.includes(wantedForm) ? wantedForm : 'male'],
 );
 // The form on the needles: the same lists as in sweater.form, under short names.
 let { shape, order, rowStart, total: TOTAL } = sweater.form;
@@ -246,7 +246,7 @@ function fit(): void {
   }
   // Everything to click lives in a dock at the bottom: swatches, the yarn shelf, two buttons. On a wide screen
   // the shelf lies between the swatches and the buttons; on a narrow one it gets a row of its own above them.
-  const edgeGap = 12;
+  const edgeGap = 14; // the same margin as --edge in the stylesheet, on every side
   const between = [patternsBox.getBoundingClientRect().right + 20, navBox.getBoundingClientRect().left - 20] as const;
   const wide = between[1] - between[0] >= 460; // enough room there for balls of a decent size
   const x0 = wide ? between[0] : edgeGap;
@@ -257,14 +257,17 @@ function fit(): void {
   shelf.x0 = x0 * dpr;
   shelf.x1 = x1 * dpr;
   shelf.r = r * dpr;
-  shelf.y = (innerHeight - edgeGap - under - r) * dpr;
+  // Beside the buttons, the balls are centred on them; on a row of their own, they stand on the dock.
+  shelf.y = (innerHeight - edgeGap - under - (wide ? Math.max(r, navBox.offsetHeight / 2) : r)) * dpr;
   // The top holds the title and the question: side by side when there is room, else one under the other.
   const beside = innerWidth >= 900;
   document.documentElement.classList.toggle('stacked', !beside);
-  const titleBottom = titleBox.getBoundingClientRect().bottom;
+  const label = titleBox.getBoundingClientRect();
+  const titleBottom = label.bottom;
+  document.documentElement.style.setProperty('--title-mid', `${(label.top + label.bottom) / 2}px`);
   document.documentElement.style.setProperty('--title', `${titleBox.offsetWidth}px`);
   document.documentElement.style.setProperty('--title-bottom', `${titleBottom}px`);
-  const top = (beside ? Math.max(innerHeight * 0.13, titleBottom + 8) : titleBottom + 62) * dpr;
+  const top = (beside ? Math.max(innerHeight * 0.13, titleBottom + 34) : titleBottom + edgeGap + 76) * dpr;
   const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
   // The form on the needles fills the room that is left, needles included.
   const { box } = sweater.form;
@@ -831,15 +834,23 @@ function drawTitle(): void {
       return Array.from({ length: across }, (_, x) => (row[x - pad] === '1' ? 1 : ground));
     });
   const plain = (wool: number): number[] => new Array<number>(across).fill(wool);
+  const dotted = (one: number, other: number): number[] =>
+    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? one : other));
+  // The same above and below: an edge, a dotted row, air, the words, air, a dotted row.
   const grid: number[][] = [
+    plain(2),
+    dotted(3, 2),
     plain(2),
     ...band(small, 2),
     plain(2),
-    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 3 : 0)),
+    plain(2),
+    dotted(3, 0),
+    plain(0),
     plain(0),
     ...band(big, 0),
     plain(0),
-    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 0 : 3)),
+    plain(0),
+    dotted(3, 0),
     plain(2),
   ];
   const dpr = window.devicePixelRatio || 1;

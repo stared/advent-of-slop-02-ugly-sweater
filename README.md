@@ -9,7 +9,7 @@ many holes a sweater has. The answers are computed from the sweater being knitte
 Click a yarn ball and the spare balls roll out; the one you pick is used from the next stitch on. Click a pattern swatch and the band on the needles is unravelled and
 knitted again in that pattern.
 
-Pick who it is for: an elf, him, her, someone tall, a dog, an octopus or a crab.
+Pick who it is for: an elf, a male body, a female body, someone tall, a dog, an octopus or a crab.
 
 After a story in _Surely You're Joking, Mr. Feynman!_, where talk overheard as analytic geometry turns out to be
 about knitting argyle socks.

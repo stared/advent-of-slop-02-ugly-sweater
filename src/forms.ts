@@ -7,13 +7,13 @@ export const PLAIN = 1;
 export const RIB = 2;
 export const RIB_BACK = 3;
 
-export const FORM_NAMES = ['elf', 'him', 'her', 'tall', 'dog', 'octopus', 'crab'] as const;
+export const FORM_NAMES = ['elf', 'male', 'female', 'tall', 'dog', 'octopus', 'crab'] as const;
 export type FormName = (typeof FORM_NAMES)[number];
 
 export const FORM_LABELS: Record<FormName, string> = {
   elf: 'Short, for an elf',
-  him: 'Medium, his',
-  her: 'Medium, hers',
+  male: 'Medium, male body',
+  female: 'Medium, female body',
   tall: 'Tall',
   dog: 'Dog',
   octopus: 'Octopus',
@@ -87,7 +87,7 @@ const SHAPERS: Record<FormName, Shaper> = {
       hem: 4,
     })(cx, cy, x, y);
   },
-  him: person({
+  male: person({
     half: () => 11,
     top: 40,
     neck: 5,
@@ -98,7 +98,7 @@ const SHAPERS: Record<FormName, Shaper> = {
     hem: 3,
   }),
   // Taken in at the waist, with a wider neck and slimmer sleeves.
-  her: person({
+  female: person({
     half: (cy) => (cy < 16 ? 10.5 - 2.5 * (cy / 16) : Math.min(10, 8 + (cy - 16) * 0.22)),
     top: 40,
     neck: 6.4,
@@ -167,7 +167,7 @@ const SHAPERS: Record<FormName, Shaper> = {
   },
 };
 
-const OPENINGS: Record<FormName, number> = { elf: 4, him: 4, her: 4, tall: 4, dog: 6, octopus: 8, crab: 10 };
+const OPENINGS: Record<FormName, number> = { elf: 4, male: 4, female: 4, tall: 4, dog: 6, octopus: 8, crab: 10 };
 
 function build(name: FormName): Form {
   const shape = new Uint8Array(W * H);
