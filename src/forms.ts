@@ -23,8 +23,8 @@ export const FORM_LABELS: Record<FormName, string> = {
 export interface Form {
   name: FormName;
   shape: Uint8Array; // W * H: 0 for nothing, else PLAIN, RIB or RIB_BACK
-  order: number[]; // the cells in the order they are knitted: back and forth, row after row
-  rowStart: number[]; // for each row, how many stitches are knitted before it starts
+  order: number[]; // the cells in the order they are knitted: back and forth, one piece at a time
+  rowStart: number[]; // for each row, the first stitch knitted in it or above it
   total: number;
   box: { left: number; right: number; bottom: number; top: number }; // the cells it reaches, inclusive
   openings: number; // hem, neck, cuffs: every way in or out
@@ -169,26 +169,79 @@ const SHAPERS: Record<FormName, Shaper> = {
 
 const OPENINGS: Record<FormName, number> = { elf: 4, male: 4, female: 4, tall: 4, dog: 6, octopus: 8, crab: 10 };
 
+interface Run {
+  row: number;
+  from: number; // first and last column of an unbroken run of stitches in one row
+  to: number;
+  below: number[]; // the runs it stands on
+  above: number[];
+}
+
+/**
+ * The order of knitting: one piece at a time, as by hand. A sleeve, a leg or an arm is knitted on its own, from its
+ * cuff up, and joined where it meets the rest; a run of stitches is only made once everything under it is there.
+ */
+function knittingOrder(shape: Uint8Array): number[] {
+  const runs: Run[] = [];
+  const inRow: number[][] = [];
+  for (let y = 0; y < H; y++) {
+    const here: number[] = [];
+    for (let x = 0; x < W; x++) {
+      if (shape[y * W + x] === 0) continue;
+      const from = x;
+      while (x + 1 < W && shape[y * W + x + 1] !== 0) x++;
+      const run: Run = { row: y, from, to: x, below: [], above: [] };
+      for (const other of inRow[y - 1] ?? []) {
+        const under = runs[other] as Run;
+        if (under.from <= run.to && run.from <= under.to) {
+          run.below.push(other);
+          under.above.push(runs.length);
+        }
+      }
+      here.push(runs.length);
+      runs.push(run);
+    }
+    inRow.push(here);
+  }
+  const made = runs.map(() => false);
+  const ready = (index: number): boolean => !made[index] && (runs[index] as Run).below.every((under) => made[under]);
+  const order: number[] = [];
+  let last: Run | undefined;
+  for (let count = 0; count < runs.length; count++) {
+    // Carry on upwards if the piece allows it; otherwise start, or resume, the lowest piece that can be worked.
+    let next = last?.above.find(ready);
+    next ??= runs.findIndex((_, index) => ready(index)); // runs are listed bottom row first, left to right
+    const run = runs[next] as Run;
+    made[next] = true;
+    last = run;
+    for (let i = 0; i <= run.to - run.from; i++) {
+      order.push(run.row * W + (run.row % 2 === 0 ? run.from + i : run.to - i)); // back and forth
+    }
+  }
+  return order;
+}
+
 function build(name: FormName): Form {
   const shape = new Uint8Array(W * H);
-  const order: number[] = [];
-  const rowStart: number[] = [];
   const box = { left: W, right: 0, bottom: H, top: 0 };
   for (let y = 0; y < H; y++) {
-    rowStart.push(order.length);
-    for (let i = 0; i < W; i++) {
-      const x = y % 2 === 0 ? i : W - 1 - i;
+    for (let x = 0; x < W; x++) {
       const kind = SHAPERS[name](x + 0.5, y + 0.5, x, y);
       shape[y * W + x] = kind;
       if (kind === 0) continue;
-      order.push(y * W + x);
       box.left = Math.min(box.left, x);
       box.right = Math.max(box.right, x);
       box.bottom = Math.min(box.bottom, y);
       box.top = Math.max(box.top, y);
     }
   }
-  rowStart.push(order.length);
+  const order = knittingOrder(shape);
+  // For each row, the first stitch that lies in it or above it: pull the thread back to there and nothing of
+  // that row is left.
+  const rowStart = new Array<number>(H + 1).fill(order.length);
+  order.forEach((cell, position) => {
+    for (let y = Math.floor(cell / W); y >= 0 && (rowStart[y] ?? 0) > position; y--) rowStart[y] = position;
+  });
   return { name, shape, order, rowStart, total: order.length, box, openings: OPENINGS[name] };
 }
 

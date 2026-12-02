@@ -260,23 +260,19 @@ function fit(): void {
   // Beside the buttons, the balls are centred on them; on a row of their own, they stand on the dock.
   shelf.y = (innerHeight - edgeGap - under - (wide ? Math.max(r, navBox.offsetHeight / 2) : r)) * dpr;
   // The top holds the title and the question: side by side when there is room, else one under the other.
-  const beside = innerWidth >= 900;
-  document.documentElement.classList.toggle('stacked', !beside);
-  const label = titleBox.getBoundingClientRect();
-  const titleBottom = label.bottom;
-  document.documentElement.style.setProperty('--title-mid', `${(label.top + label.bottom) / 2}px`);
-  document.documentElement.style.setProperty('--title', `${titleBox.offsetWidth}px`);
+  const titleBottom = titleBox.getBoundingClientRect().bottom;
   document.documentElement.style.setProperty('--title-bottom', `${titleBottom}px`);
-  const top = (beside ? Math.max(innerHeight * 0.13, titleBottom + 34) : titleBottom + edgeGap + 76) * dpr;
+  const top = (titleBottom + edgeGap + 76) * dpr; // the label, then the question, then the sweater
   const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
   // The form on the needles fills the room that is left, needles included.
   const { box } = sweater.form;
   const across = box.right - box.left + 1;
   const up = box.top - box.bottom + 1 + 4.4;
-  cw = Math.min((width * 0.96) / across, (height - top - bottom) / (up * 0.76), 30 * dpr);
+  cw = Math.min((width - 2 * edgeGap * dpr) * 0.92 / across, (height - top - bottom) / (up * 0.76), 30 * dpr);
   ch = cw * 0.76;
   ox = (width - across * cw) / 2 - box.left * cw;
-  oy = top + (height - top - bottom - up * ch) / 2 + (4.1 + box.top + 1 - H) * ch;
+  // It stands just above the yarn it is knitted from; whatever room is left over stays at the top.
+  oy = height - bottom - up * ch + (4.1 + box.top + 1 - H) * ch;
   drawFabric();
 }
 
@@ -357,7 +353,7 @@ function knit(position: number): void {
     for (const dx of [-1, 0, 1]) {
       const x = (cell % W) + dx;
       const under = cell - W + dx;
-      if (x < 0 || x >= W || shape[under] === 0) continue;
+      if (x < 0 || x >= W || !laid[under]) continue; // nothing knitted there, or not yet
       if (dx >= 0) strokeThread(fabric, under, 0.2, 0.38);
       if (dx <= 0) strokeThread(fabric, under, 0.62, 0.8);
     }
@@ -780,19 +776,6 @@ function replaceWith(next: Sweater): void {
 }
 
 // The title, knitted: one V for every dot of the letters.
-const LETTERS: Record<string, string[]> = {
-  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
-  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01110'],
-  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
-  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
-  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
-  ' ': ['000', '000', '000', '000', '000', '000', '000'],
-};
 
 // The same, three dots wide, for the smaller line above.
 const SMALL: Record<string, string[]> = {
@@ -810,6 +793,10 @@ const SMALL: Record<string, string[]> = {
   P: ['110', '101', '110', '100', '100'],
   Y: ['101', '101', '010', '010', '010'],
   '2': ['110', '001', '010', '100', '111'],
+  U: ['101', '101', '101', '101', '111'],
+  G: ['011', '100', '101', '101', '011'],
+  W: ['101', '101', '101', '111', '101'],
+  R: ['110', '101', '110', '101', '101'],
   ' ': ['00', '00', '00', '00', '00'],
 };
 
@@ -824,46 +811,37 @@ function dots(text: string, letters: Record<string, string[]>): string[] {
 
 function drawTitle(): void {
   const canvas = el<HTMLCanvasElement>('.title canvas');
-  const small = dots('ADVENT OF AI SLOP  DAY 2', SMALL);
-  const big = dots('UGLY SWEATER', LETTERS);
-  const across = Math.max(small[0]?.length ?? 0, big[0]?.length ?? 0) + 8;
-  // Wool for every stitch, top row first: 0 red, 1 snow, 2 green, 3 gold.
-  const band = (rows: string[], ground: number): number[][] =>
-    rows.map((row) => {
-      const pad = Math.floor((across - row.length) / 2);
-      return Array.from({ length: across }, (_, x) => (row[x - pad] === '1' ? 1 : ground));
-    });
-  const plain = (wool: number): number[] => new Array<number>(across).fill(wool);
-  const dotted = (one: number, other: number): number[] =>
-    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? one : other));
-  // The same above and below: an edge, a dotted row, air, the words, air, a dotted row.
-  const grid: number[][] = [
-    plain(2),
-    dotted(3, 2),
-    plain(2),
-    ...band(small, 2),
-    plain(2),
-    plain(2),
-    dotted(3, 0),
-    plain(0),
-    plain(0),
-    ...band(big, 0),
-    plain(0),
-    plain(0),
-    dotted(3, 0),
-    plain(2),
+  // One line, three patches: [words, ground, letters]. Wools: 0 red, 1 snow, 2 green, 3 gold.
+  const patches: [string, number, number][] = [
+    ['ADVENT OF AI SLOP', 2, 1],
+    ['DAY 2', 1, 0],
+    ['UGLY SWEATER', 0, 1],
   ];
+  const AIR = 3; // plain stitches either side of the words
+  const rows: number[][] = Array.from({ length: 9 }, () => []);
+  for (const [words, ground, letters] of patches) {
+    const text = dots(words, SMALL);
+    const wide = (text[0]?.length ?? 0) + 2 * AIR;
+    rows.forEach((row, y) => {
+      for (let x = 0; x < wide; x++) {
+        const edge = y === 0 || y === 8;
+        const dot = text[y - 2]?.[x - AIR] === '1';
+        row.push(edge ? (x % 2 === 0 ? 3 : ground) : dot ? letters : ground);
+      }
+    });
+  }
+  const across = rows[0]?.length ?? 1;
   const dpr = window.devicePixelRatio || 1;
-  const sw = Math.round(Math.max(1.8, Math.min(2.4, innerWidth / 300)) * dpr);
-  const sh = Math.max(1, Math.round(sw * 0.86));
+  const sw = Math.max(1, Math.round(Math.min(2.6, (innerWidth - 28) / across) * dpr));
+  const sh = sw;
   canvas.width = across * sw;
-  canvas.height = grid.length * sh;
+  canvas.height = rows.length * sh;
   canvas.style.width = `${canvas.width / dpr}px`;
   const pen = context(canvas);
   pen.lineCap = 'round';
   pen.lineJoin = 'round';
   pen.lineWidth = sw * 0.36;
-  grid.forEach((line, y) =>
+  rows.forEach((line, y) =>
     line.forEach((wool, x) => {
       const hex = WOOLS[wool] ?? '#ffffff';
       pen.fillStyle = shade(hex, 0.6);
