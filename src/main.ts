@@ -1,7 +1,7 @@
 // An ugly sweater knitted on screen from one thread, loop by loop, while the knitter asks short questions.
 import './style.css';
+import { FORMS, FORM_LABELS, FORM_NAMES, H, PLAIN, RIB_BACK, type Form, type FormName } from './forms';
 import {
-  AROUND,
   BAND_TYPES,
   BODY_LEFT,
   PREFERRED_HEIGHT,
@@ -15,52 +15,13 @@ import {
   type Rng,
 } from './patterns';
 
-const H = 40; // rows, row 0 at the hem
 const HEM = 3;
-const SLEEVE_ROW = 25; // the sleeves start here and go straight out, so every row is one unbroken run
-const BODY_RIGHT = BODY_LEFT + AROUND / 2;
 
 function el<T extends Element>(selector: string): T {
   const found = document.querySelector<T>(selector);
   if (found === null) throw new Error(`Missing ${selector} in index.html`);
   return found;
 }
-
-// ---- The shape: which cells are sweater, and which of those are ribbing.
-
-const PLAIN = 1;
-const RIB = 2;
-const RIB_BACK = 3;
-
-function shapeAt(x: number, y: number): number {
-  const cx = x + 0.5;
-  const cy = y + 0.5;
-  const fromNeck = Math.hypot(cx - W / 2, cy - (H + 1));
-  if (fromNeck < 5) return 0;
-  const rib = (n: number): number => (Math.floor(n / 2) & 1 ? RIB_BACK : RIB);
-  if (cx > BODY_LEFT && cx < BODY_RIGHT) {
-    if (fromNeck < 6.6) return rib(x);
-    return y < HEM ? rib(x - BODY_LEFT) : PLAIN;
-  }
-  const out = cx < BODY_LEFT ? BODY_LEFT - cx : cx - BODY_RIGHT; // how far along the sleeve
-  if (cy > SLEEVE_ROW + out * 0.3 && cy < H - out * 0.12) return out > 11 ? rib(y) : PLAIN;
-  return 0;
-}
-
-const shape = new Uint8Array(W * H);
-const order: number[] = []; // the cells in the order they are knitted: back and forth, as on two needles
-const rowStart: number[] = []; // for each row, how many stitches are knitted before it starts
-for (let y = 0; y < H; y++) {
-  rowStart.push(order.length);
-  for (let i = 0; i < W; i++) {
-    const x = y % 2 === 0 ? i : W - 1 - i;
-    const s = shapeAt(x, y);
-    shape[y * W + x] = s;
-    if (s !== 0) order.push(y * W + x);
-  }
-}
-rowStart.push(order.length);
-const TOTAL = order.length;
 
 // ---- The sweater: wools, bands, the colour of every stitch, and the questions along the way.
 
@@ -89,7 +50,6 @@ interface Thought {
 
 // Asked at any time, whatever is on the needles. Each sweater gets a few of them.
 const WANDERING: [string, string?][] = [
-  ['How many holes has a sweater?', 'Three.'],
   ['One thread. Is it a knot?', 'No. Pull the end.'],
   ['A scarf, joined with one twist. How many sides?', 'One.'],
   ['Three strands, crossed and crossed again. Is a cable a group?', 'Yes. Braids, B₃.'],
@@ -115,6 +75,8 @@ interface Band {
 }
 
 interface Sweater {
+  seed: number;
+  form: Form;
   wools: string[];
   bands: Band[];
   wandering: Thought[];
@@ -123,6 +85,8 @@ interface Sweater {
   slip: number; // by how many wools that stitch is off
   thoughts: Thought[];
 }
+
+const COUNT = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 
 function shuffle<T>(items: T[], rng: Rng): T[] {
   for (let i = items.length - 1; i > 0; i--) {
@@ -137,7 +101,8 @@ function paint(sweater: Sweater): void {
   const { colours, bands } = sweater;
   colours.fill(0);
   const thoughts: Thought[] = [
-    { row: 0, q: 'How many stitches in a sweater?', a: `${TOTAL.toLocaleString('en')}. Front only.` },
+    { row: 0, q: 'How many stitches in a sweater?', a: `${sweater.form.total.toLocaleString('en')}. Front only.` },
+    { row: 20, q: 'How many holes has this sweater?', a: `${COUNT[sweater.form.openings - 1] ?? sweater.form.openings - 1}.` },
     ...sweater.wandering,
   ];
   for (const band of bands) {
@@ -146,14 +111,14 @@ function paint(sweater: Sweater): void {
     if (after < H) colours.fill(3, after * W, (after + 1) * W); // one plain row between two bands
     for (const t of band.thoughts) thoughts.push({ row: band.start + t.dr, q: t.q, a: t.a });
   }
-  for (let i = 0; i < W * H; i++) if (shape[i] !== PLAIN) colours[i] = 2;
+  for (let i = 0; i < W * H; i++) if (sweater.form.shape[i] !== PLAIN) colours[i] = 2;
   colours[sweater.mistake] = ((colours[sweater.mistake] ?? 0) + sweater.slip) % 4;
   thoughts.sort((p, q) => p.row - q.row);
   thoughts.push({ row: H, q: 'One stitch is wrong. Which?', a: 'The circled one.', mistake: true });
   sweater.thoughts = thoughts;
 }
 
-function designSweater(seed: number, wools: string[]): Sweater {
+function designSweater(seed: number, wools: string[], form: Form): Sweater {
   const rng = mulberry32(seed);
   const types = shuffle([...BAND_TYPES], rng);
   const bands: Band[] = [];
@@ -173,11 +138,13 @@ function designSweater(seed: number, wools: string[]): Sweater {
   }
   const wandering = shuffle([...WANDERING], rng)
     .slice(0, 4)
-    .map(([q, a], i) => ({ row: 7 + i * 8, q, a }));
+    .map(([q, a], i) => ({ row: 6 + i * 9, q, a }));
   let mistake = 0;
-  do mistake = int(rng, HEM * W, W * (H - 6));
-  while (shape[mistake] !== PLAIN || mistake % W < BODY_LEFT || mistake % W >= BODY_RIGHT);
+  do mistake = int(rng, HEM * W, W * H - 1);
+  while (form.shape[mistake] !== PLAIN);
   const sweater: Sweater = {
+    seed,
+    form,
     wools,
     bands,
     wandering,
@@ -196,6 +163,10 @@ const app = el<HTMLElement>('#app');
 app.innerHTML = `
   <canvas class="fabric" role="img" aria-label="A sweater being knitted from one thread, loop by loop"></canvas>
   <canvas class="hands" aria-hidden="true"></canvas>
+  <h1 class="title">
+    <span>Advent of AI Slop [day 2]</span>
+    <canvas role="img" aria-label="Ugly sweater"></canvas>
+  </h1>
   <p class="thought" aria-live="polite"><span class="q"></span><span class="a"></span></p>
   <div class="wools" role="group" aria-label="Change a wool"></div>
   <div class="palette" role="group" aria-label="Colour for this wool" hidden></div>
@@ -203,6 +174,7 @@ app.innerHTML = `
     <div class="patterns">
       <span class="name"></span>
       <div class="swatches" role="group" aria-label="Pattern of the band on the needles"></div>
+      <div class="swatches forms" role="group" aria-label="Who the sweater is for"></div>
     </div>
     <nav>
       <button type="button" data-do="speed" aria-pressed="false" aria-label="Knit faster" title="Knit faster">
@@ -222,6 +194,9 @@ const qBox = el<HTMLElement>('.q');
 const aBox = el<HTMLElement>('.a');
 const speedButton = el<HTMLButtonElement>('[data-do="speed"]');
 const swatchBox = el<HTMLElement>('.swatches');
+const formBox = el<HTMLElement>('.forms');
+const patternsBox = el<HTMLElement>('.patterns');
+const titleBox = el<HTMLElement>('.title');
 const nameBox = el<HTMLElement>('.name');
 const dock = el<HTMLElement>('.dock');
 const navBox = el<HTMLElement>('nav');
@@ -238,7 +213,14 @@ const params = new URLSearchParams(location.search);
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const newSeed = (): number => Math.floor(Math.random() * 1e6) + 1;
 
-let sweater = designSweater(Number(params.get('seed')) || newSeed(), WOOLS.slice(0, 4));
+const wantedForm = params.get('form') as FormName | null;
+let sweater = designSweater(
+  Number(params.get('seed')) || newSeed(),
+  WOOLS.slice(0, 4),
+  FORMS[wantedForm !== null && FORM_NAMES.includes(wantedForm) ? wantedForm : 'him'],
+);
+// The form on the needles: the same lists as in sweater.form, under short names.
+let { shape, order, rowStart, total: TOTAL } = sweater.form;
 let done = 0; // stitches knitted so far; the fraction is the loop being made
 // While the thread is pulled out: down to which stitch, how fast, and the sweater to start after, if any.
 let pull: { to: number; rate: number; next: Sweater | null } | null = null;
@@ -264,7 +246,7 @@ function fit(): void {
   // Everything to click lives in a dock at the bottom: swatches, the yarn shelf, two buttons. On a wide screen
   // the shelf lies between the swatches and the buttons; on a narrow one it gets a row of its own above them.
   const edgeGap = 12;
-  const between = [swatchBox.getBoundingClientRect().right + 20, navBox.getBoundingClientRect().left - 20] as const;
+  const between = [patternsBox.getBoundingClientRect().right + 20, navBox.getBoundingClientRect().left - 20] as const;
   const wide = between[1] - between[0] >= 460; // enough room there for balls of a decent size
   const x0 = wide ? between[0] : edgeGap;
   const x1 = wide ? between[1] : innerWidth - edgeGap;
@@ -275,12 +257,22 @@ function fit(): void {
   shelf.x1 = x1 * dpr;
   shelf.r = r * dpr;
   shelf.y = (innerHeight - edgeGap - under - r) * dpr;
-  const top = Math.max(height * 0.13, 84 * dpr); // room for the question, under the badge in the corner
+  // The top holds the title and the question: side by side when there is room, else one under the other.
+  const beside = innerWidth >= 900;
+  document.documentElement.classList.toggle('stacked', !beside);
+  const titleBottom = titleBox.getBoundingClientRect().bottom;
+  document.documentElement.style.setProperty('--title', `${titleBox.offsetWidth}px`);
+  document.documentElement.style.setProperty('--title-bottom', `${titleBottom}px`);
+  const top = (beside ? Math.max(innerHeight * 0.13, titleBottom + 8) : titleBottom + 62) * dpr;
   const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
-  cw = Math.min((width * 0.96) / W, (height - top - bottom) / ((H + 4.4) * 0.76)); // the needles need room too
+  // The form on the needles fills the room that is left, needles included.
+  const { box } = sweater.form;
+  const across = box.right - box.left + 1;
+  const up = box.top - box.bottom + 1 + 4.4;
+  cw = Math.min((width * 0.96) / across, (height - top - bottom) / (up * 0.76), 30 * dpr);
   ch = cw * 0.76;
-  ox = (width - W * cw) / 2;
-  oy = top + (height - top - bottom - (H + 4.4) * ch) / 2 + 4.1 * ch; // centred in the room that is left
+  ox = (width - across * cw) / 2 - box.left * cw;
+  oy = top + (height - top - bottom - up * ch) / 2 + (4.1 + box.top + 1 - H) * ch;
   drawFabric();
 }
 
@@ -748,16 +740,108 @@ handsCanvas.addEventListener('pointermove', (event) => {
   handsCanvas.style.cursor = yarnAt(event) !== null ? 'pointer' : '';
 });
 
+// Who it is for: the same patterns, unravelled and knitted again in another form.
+const forms = new Map<FormName, HTMLButtonElement>();
+for (const name of FORM_NAMES) {
+  const form = FORMS[name];
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.title = FORM_LABELS[name];
+  button.setAttribute('aria-label', FORM_LABELS[name]);
+  button.setAttribute('aria-pressed', String(name === sweater.form.name));
+  const canvas = document.createElement('canvas');
+  const side = Math.max(form.box.right - form.box.left, form.box.top - form.box.bottom) + 1;
+  canvas.width = side;
+  canvas.height = side;
+  const pen = context(canvas);
+  pen.fillStyle = '#e4dff0';
+  const dx = Math.floor((side - (form.box.right - form.box.left + 1)) / 2) - form.box.left;
+  const dy = Math.floor((side - (form.box.top - form.box.bottom + 1)) / 2) + form.box.top;
+  form.order.forEach((cell) => pen.fillRect((cell % W) + dx, dy - Math.floor(cell / W), 1, 1));
+  button.append(canvas);
+  button.addEventListener('click', () => {
+    if (name !== sweater.form.name) replaceWith(designSweater(sweater.seed, sweater.wools, form));
+  });
+  formBox.append(button);
+  forms.set(name, button);
+}
+
+/** Pulls out what is on the needles and starts the next sweater. */
+function replaceWith(next: Sweater): void {
+  if (still || done === 0) start(next);
+  else {
+    resetThoughts(0);
+    pull = { to: 0, rate: Math.max(600, done / 1.1), next };
+  }
+}
+
+// The title, knitted: one V for every dot of the letters.
+const LETTERS: Record<string, string[]> = {
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01110'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  W: ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  ' ': ['000', '000', '000', '000', '000', '000', '000'],
+};
+
+function drawTitle(): void {
+  const canvas = el<HTMLCanvasElement>('.title canvas');
+  const rows: string[] = ['', '', '', '', '', '', ''];
+  for (const letter of 'UGLY SWEATER') {
+    (LETTERS[letter] ?? []).forEach((line, i) => (rows[i] += `${line}0`));
+  }
+  const across = (rows[0]?.length ?? 0) + 3;
+  const grid: number[][] = []; // wool for every stitch, top row first: 0 red, 1 snow, 2 green, 3 gold
+  grid.push(new Array<number>(across).fill(2));
+  grid.push(Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 3 : 0)));
+  grid.push(new Array<number>(across).fill(0));
+  for (const row of rows) grid.push([0, 0, ...[...row].map((dot) => (dot === '1' ? 1 : 0)), 0]);
+  grid.push(new Array<number>(across).fill(0));
+  grid.push(Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 0 : 3)));
+  grid.push(new Array<number>(across).fill(2));
+  const dpr = window.devicePixelRatio || 1;
+  const sw = Math.round(Math.max(2.6, Math.min(4.2, innerWidth / 130)) * dpr);
+  const sh = Math.round(sw * 0.86);
+  canvas.width = across * sw;
+  canvas.height = grid.length * sh;
+  canvas.style.width = `${canvas.width / dpr}px`;
+  const pen = context(canvas);
+  pen.lineCap = 'round';
+  pen.lineJoin = 'round';
+  pen.lineWidth = sw * 0.36;
+  grid.forEach((line, y) =>
+    line.forEach((wool, x) => {
+      const hex = WOOLS[wool] ?? '#ffffff';
+      pen.fillStyle = shade(hex, 0.6);
+      pen.fillRect(x * sw, y * sh, sw, sh);
+      pen.strokeStyle = hex;
+      pen.beginPath();
+      pen.moveTo((x + 0.22) * sw, (y + 0.2) * sh);
+      pen.lineTo((x + 0.5) * sw, (y + 0.8) * sh);
+      pen.lineTo((x + 0.78) * sw, (y + 0.2) * sh);
+      pen.stroke();
+    }),
+  );
+}
+
 // ---- Time.
 
 function start(next: Sweater): void {
   sweater = next;
+  ({ shape, order, rowStart, total: TOTAL } = sweater.form);
+  for (const [name, button] of forms) button.setAttribute('aria-pressed', String(name === sweater.form.name));
   done = still ? TOTAL : 0;
   pull = null;
   resetThoughts(0);
   laid.fill('');
   closePalette();
-  drawFabric();
+  fit();
 }
 
 let last = performance.now();
@@ -778,21 +862,18 @@ function tick(now: number): void {
   if (pull === null) think(now);
   drawHands(now, dt);
   const type = currentBand()?.type;
-  if (type !== marked) {
+  if (type !== marked || nameBox.dataset['form'] !== sweater.form.name) {
+    nameBox.dataset['form'] = sweater.form.name;
     for (const [key, button] of swatches) button.setAttribute('aria-pressed', String(key === type));
-    nameBox.textContent = type === undefined ? '' : TYPE_NAMES[type];
+    nameBox.textContent = type === undefined ? '' : `${TYPE_NAMES[type]} · ${FORM_LABELS[sweater.form.name]}`;
     marked = type;
   }
   requestAnimationFrame(tick);
 }
 
 el<HTMLButtonElement>('[data-do="new"]').addEventListener('click', () => {
-  const next = designSweater(newSeed(), sweater.wools);
-  if (still || done === 0) start(next);
-  else {
-    resetThoughts(0);
-    pull = { to: 0, rate: Math.max(600, done / 1.1), next };
-  }
+  const next = designSweater(newSeed(), sweater.wools, sweater.form);
+  replaceWith(next);
 });
 speedButton.addEventListener('click', () => {
   fast = !fast;
@@ -801,12 +882,14 @@ speedButton.addEventListener('click', () => {
 
 addEventListener('resize', () => {
   closePalette();
+  drawTitle();
   fit();
 });
 // The dock is measured to lay everything out, so lay it out again whenever the dock itself changes: when the
 // stylesheet arrives after this script, when the swatches wrap, when fonts load.
 const dockWatch = new ResizeObserver(fit);
-for (const part of [dock, swatchBox, navBox]) dockWatch.observe(part);
+for (const part of [dock, patternsBox, navBox, titleBox]) dockWatch.observe(part);
 if (still) done = TOTAL;
+drawTitle();
 fit();
 requestAnimationFrame(tick);

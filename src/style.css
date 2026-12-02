@@ -19,6 +19,28 @@ body {
   height: 100%;
 }
 
+.title {
+  position: fixed;
+  top: 0.6rem;
+  left: 0.75rem;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.title span {
+  font: 700 0.6875rem/1 system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f5b82e;
+}
+
+.title canvas {
+  display: block;
+  border-radius: 3px;
+}
+
 .thought {
   position: fixed;
   top: 0;
@@ -27,16 +49,22 @@ body {
   height: max(13vh, 5.25rem);
   box-sizing: border-box;
   margin: 0;
-  padding: 1.9rem 1.25rem 0; /* clear of the badge in the corner */
+  padding: 0.7rem 9.5rem 0 calc(var(--title, 14rem) + 1.5rem); /* between the title and the badge */
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start; /* a long question grows downwards, never off the top */
   gap: 0.2em;
   text-align: center;
-  font: italic clamp(1.1rem, 2.8vw, 2rem) / 1.2 Georgia, 'Times New Roman', serif;
+  font: italic clamp(1.1rem, 2.3vw, 1.75rem) / 1.2 Georgia, 'Times New Roman', serif;
   text-wrap: balance;
   pointer-events: none;
+}
+
+.stacked .thought {
+  top: var(--title-bottom, 5rem);
+  height: 3.9rem;
+  padding: 0 1rem;
 }
 
 .q,
@@ -125,8 +153,8 @@ button:focus-visible {
 }
 
 .swatches button {
-  width: 2.1rem;
-  height: 2.1rem;
+  width: 1.9rem;
+  height: 1.9rem;
   padding: 0.2rem;
   border-radius: 0.4rem;
   opacity: 0.55;
@@ -140,6 +168,10 @@ button:focus-visible {
 .swatches button[aria-pressed='true'] {
   background: rgb(255 255 255 / 0.22);
   outline: 2px solid #f6f1ff;
+}
+
+.forms {
+  margin-top: 0.15rem;
 }
 
 .swatches canvas {

@@ -50,6 +50,8 @@ export const BAND_TYPES = [
   'remainders',
   'fibonacci',
   'primes',
+  'carpet',
+  'collatz',
 ] as const;
 export type BandType = (typeof BAND_TYPES)[number];
 
@@ -64,6 +66,8 @@ export const TYPE_NAMES: Record<BandType, string> = {
   remainders: 'Remainders',
   fibonacci: 'Fibonacci stripes',
   primes: 'Prime numbers',
+  carpet: 'Sierpiński carpet',
+  collatz: 'Collatz, 3n + 1',
 };
 
 export const PREFERRED_HEIGHT: Record<BandType, number> = {
@@ -77,6 +81,8 @@ export const PREFERRED_HEIGHT: Record<BandType, number> = {
   remainders: 9,
   fibonacci: 7,
   primes: 7,
+  carpet: 9,
+  collatz: 8,
 };
 
 type Generator = (h: number, rng: Rng) => BandPattern;
@@ -165,8 +171,8 @@ const pictures = (m: Motif, h: number, rng: Rng): BandPattern => {
       if (line[mod(x - BODY_LEFT, p)] === '#') cells[r * W + x] = colour;
     }
   }
-  const whole = Math.floor(AROUND / p);
-  const left = AROUND % p;
+  const whole = Math.floor(W / p);
+  const left = W % p;
   return {
     cells,
     thoughts: [
@@ -174,7 +180,7 @@ const pictures = (m: Motif, h: number, rng: Rng): BandPattern => {
         ? { dr: 1, q: 'They come one row lower each pass. When do they land?' }
         : {
             dr: 1,
-            q: `${p} stitches a ${m.one}. ${AROUND} around. Does it fit?`,
+            q: `${p} stitches a ${m.one}. ${W} across. Does it fit?`,
             a: left === 0 ? `Yes. ${whole} of them.` : `No. ${left} left over.`,
           },
     ],
@@ -262,6 +268,34 @@ const primes: Generator = (h) => {
   return { cells, thoughts: [{ dr: Math.min(h - 1, 2), q: 'A bright stitch at every prime. Where is the next?', a: 'Ask Riemann.' }] };
 };
 
+const carpet: Generator = (h) => {
+  // A stitch is a hole when, written in threes, its column and its row have a 1 in the same place.
+  const hole = (x: number, y: number): boolean => {
+    for (; x > 0 || y > 0; x = Math.floor(x / 3), y = Math.floor(y / 3)) if (x % 3 === 1 && y % 3 === 1) return true;
+    return false;
+  };
+  const cells = new Uint8Array(W * h);
+  for (let r = 0; r < h; r++) {
+    for (let x = 0; x < W; x++) cells[r * W + x] = hole(mod(x - BODY_LEFT, 27), r) ? 0 : 1;
+  }
+  return { cells, thoughts: [{ dr: Math.min(h - 1, 3), q: 'Holes inside holes, for ever. How much wool is left?', a: 'None.' }] };
+};
+
+const collatz: Generator = (h) => {
+  // One bar a stitch: how many steps the number takes to fall to 1, halving or tripling and adding one.
+  const steps = (n: number): number => {
+    let count = 0;
+    for (; n !== 1; count++) n = n % 2 === 0 ? n / 2 : 3 * n + 1;
+    return count;
+  };
+  const cells = new Uint8Array(W * h);
+  for (let x = 0; x < W; x++) {
+    const bar = Math.ceil(Math.sqrt(steps(x + 1) / 112) * h); // 27 takes 111 steps; the root keeps short bars visible
+    for (let r = 0; r < Math.min(h, bar); r++) cells[r * W + x] = 1 + (x & 1);
+  }
+  return { cells, thoughts: [{ dr: Math.min(h - 1, 2), q: 'Halve it, or triple it and add one. Does it always reach 1?' }] };
+};
+
 const GENERATORS: Record<BandType, Generator> = {
   argyle,
   stripes,
@@ -273,6 +307,8 @@ const GENERATORS: Record<BandType, Generator> = {
   remainders,
   fibonacci,
   primes,
+  carpet,
+  collatz,
 };
 
 export function generate(type: BandType, h: number, rng: Rng): BandPattern {
