@@ -78,6 +78,7 @@ const WOOLS = [
   '#f47f24',
   '#17141d',
 ];
+const WOOL_NAMES = ['Red', 'Snow', 'Green', 'Gold', 'Blue', 'Pink', 'Ice', 'Lime', 'Purple', 'Orange', 'Black'];
 
 interface Thought {
   row: number;
@@ -148,7 +149,7 @@ function paint(sweater: Sweater): void {
   for (let i = 0; i < W * H; i++) if (shape[i] !== PLAIN) colours[i] = 2;
   colours[sweater.mistake] = ((colours[sweater.mistake] ?? 0) + sweater.slip) % 4;
   thoughts.sort((p, q) => p.row - q.row);
-  thoughts.push({ row: H, q: 'One stitch is wrong. Which?', mistake: true });
+  thoughts.push({ row: H, q: 'One stitch is wrong. Which?', a: 'The circled one.', mistake: true });
   sweater.thoughts = thoughts;
 }
 
@@ -165,9 +166,10 @@ function designSweater(seed: number, wools: string[]): Sweater {
     y += h + 1;
   }
   // Every sweater has a cellular automaton somewhere.
-  if (!bands.some((band) => band.type === 'automaton')) {
+  if (!bands.some((band) => band.type.startsWith('rule'))) {
     const band = bands[int(rng, 0, bands.length - 1)] as Band;
-    Object.assign(band, generate('automaton', band.h, rng), { type: 'automaton' });
+    const type = (['rule90', 'rule30', 'rule110'] as const)[int(rng, 0, 2)] ?? 'rule90';
+    Object.assign(band, generate(type, band.h, rng), { type });
   }
   const wandering = shuffle([...WANDERING], rng)
     .slice(0, 4)
@@ -195,18 +197,17 @@ app.innerHTML = `
   <canvas class="fabric" role="img" aria-label="A sweater being knitted from one thread, loop by loop"></canvas>
   <canvas class="hands" aria-hidden="true"></canvas>
   <p class="thought" aria-live="polite"><span class="q"></span><span class="a"></span></p>
-  <div class="bar">
-    <div class="swatches" role="group" aria-label="Pattern of the band on the needles"></div>
-    <div class="wools" role="group" aria-label="Change a wool"></div>
-    <nav>
+  <div class="swatches" role="group" aria-label="Pattern of the band on the needles"></div>
+  <div class="wools" role="group" aria-label="Change a wool"></div>
+  <div class="palette" role="group" aria-label="Colour for this wool" hidden></div>
+  <nav>
       <button type="button" data-do="speed" aria-pressed="false" aria-label="Knit faster" title="Knit faster">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z" /></svg>
       </button>
       <button type="button" data-do="new" aria-label="Unravel and knit another" title="Unravel and knit another">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l1.9.7A5 5 0 1 0 12 7v3L7.5 6 12 2z" /></svg>
       </button>
-    </nav>
-  </div>
+  </nav>
 `;
 
 const fabricCanvas = el<HTMLCanvasElement>('.fabric');
@@ -215,6 +216,7 @@ const thoughtBox = el<HTMLElement>('.thought');
 const qBox = el<HTMLElement>('.q');
 const aBox = el<HTMLElement>('.a');
 const speedButton = el<HTMLButtonElement>('[data-do="speed"]');
+const swatchBox = el<HTMLElement>('.swatches');
 
 function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const found = canvas.getContext('2d');
@@ -250,12 +252,15 @@ function fit(): void {
     canvas.width = width;
     canvas.height = height;
   }
-  const top = height * 0.2; // room for the question
-  const bottom = el<HTMLElement>('.bar').offsetHeight * dpr + 20 * dpr; // room for the buttons
-  cw = Math.min((width * 0.94) / W, (height - top - bottom) / ((H + 5) * 0.76));
+  // On a wide screen the swatches stand in a column at the left; on a narrow one they lie in a row at the bottom.
+  const wide = innerWidth >= 700;
+  const top = height * 0.14; // room for the question
+  const side = wide ? 64 * dpr : 0;
+  const bottom = wide ? 12 * dpr : (swatchBox.offsetHeight + 28) * dpr;
+  cw = Math.min(((width - 2 * side) * 0.96) / W, (height - top - bottom) / ((H + 3) * 0.76));
   ch = cw * 0.76;
   ox = (width - W * cw) / 2;
-  oy = top + (height - top - bottom - (H + 2) * ch) / 2;
+  oy = top + (height - top - bottom - (H + 1.2) * ch) / 2 + ch * 0.6;
   drawFabric();
 }
 
@@ -279,8 +284,15 @@ function edge(hex: string): string {
   return light < 120 ? '#4a4458' : shade(hex, 0.38);
 }
 
+// The wool each finished stitch was knitted with. Changing a ball changes only what is knitted after.
+const laid: string[] = new Array<string>(W * H).fill('');
+
+function baseOf(cell: number): string {
+  return laid[cell] || (sweater.wools[sweater.colours[cell] ?? 0] ?? '#ffffff');
+}
+
 function woolOf(cell: number): string {
-  const hex = sweater.wools[sweater.colours[cell] ?? 0] ?? '#ffffff';
+  const hex = baseOf(cell);
   return shape[cell] === RIB_BACK ? shade(hex, 0.72) : hex;
 }
 
@@ -299,7 +311,7 @@ function strokeThread(ctx: CanvasRenderingContext2D, cell: number, from: number,
   };
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
-  ctx.strokeStyle = edge(sweater.wools[sweater.colours[cell] ?? 0] ?? '#ffffff');
+  ctx.strokeStyle = edge(baseOf(cell));
   ctx.lineWidth = cw * 0.54;
   trace();
   ctx.lineCap = 'round';
@@ -323,6 +335,7 @@ function cellOf(position: number): number {
  */
 function knit(position: number): void {
   const cell = cellOf(position);
+  laid[cell] = baseOf(cell);
   strokeThread(fabric, cell, 0, 1);
   if (cell >= W) {
     for (const dx of [-1, 0, 1]) {
@@ -347,6 +360,7 @@ function drawFabric(): void {
 function extendFabric(): void {
   const whole = Math.max(0, Math.floor(done));
   if (drawn > whole) {
+    for (let i = whole; i < drawn; i++) laid[cellOf(i)] = '';
     drawFabric(); // loops overlap their neighbours, so pulling some out means drawing the rest again
     return;
   }
@@ -458,7 +472,7 @@ function drawHands(now: number, dt: number): void {
 
   if (ring > 0) {
     const [x, y] = threadAt(sweater.mistake, 0.5);
-    hands.strokeStyle = '#ffffff';
+    hands.strokeStyle = '#ffd166';
     hands.lineWidth = cw * 0.22;
     hands.beginPath();
     hands.arc(x, y + LOOP * ch * 0.5, cw * (1.6 + 0.2 * Math.sin(now / 400)), 0, 2 * Math.PI);
@@ -540,8 +554,7 @@ function think(now: number): void {
 
 // ---- Choosing: the pattern of the band on the needles, and the colour of each wool.
 
-const swatchBox = el<HTMLElement>('.swatches');
-const swatches = new Map<BandType, { button: HTMLButtonElement; canvas: HTMLCanvasElement; cells: Uint8Array }>();
+const swatches = new Map<BandType, HTMLButtonElement>();
 const SWATCH = { w: 10, h: 8 };
 for (const type of BAND_TYPES) {
   const button = document.createElement('button');
@@ -552,32 +565,73 @@ for (const type of BAND_TYPES) {
   const canvas = document.createElement('canvas');
   canvas.width = SWATCH.w;
   canvas.height = SWATCH.h;
+  const pen = context(canvas);
+  const { cells } = generate(type, SWATCH.h, mulberry32(11));
+  const greys = ['', '#e4dff0', '#8f899e', '#5b566a']; // one grey per wool, the base left empty
+  for (let y = 0; y < SWATCH.h; y++) {
+    for (let x = 0; x < SWATCH.w; x++) {
+      const grey = greys[cells[y * W + BODY_LEFT + x] ?? 0];
+      if (!grey) continue;
+      pen.fillStyle = grey;
+      pen.fillRect(x, SWATCH.h - 1 - y, 1, 1);
+    }
+  }
   button.append(canvas);
   button.addEventListener('click', () => changeBand(type));
   swatchBox.append(button);
-  swatches.set(type, { button, canvas, cells: generate(type, SWATCH.h, mulberry32(11)).cells });
+  swatches.set(type, button);
 }
 
-function drawSwatches(): void {
-  for (const { canvas, cells } of swatches.values()) {
-    const pen = context(canvas);
-    for (let y = 0; y < SWATCH.h; y++) {
-      for (let x = 0; x < SWATCH.w; x++) {
-        pen.fillStyle = sweater.wools[cells[y * W + BODY_LEFT + x] ?? 0] ?? '#ffffff';
-        pen.fillRect(x, SWATCH.h - 1 - y, 1, 1);
-      }
-    }
+// Choosing a wool: click a ball, then one of the colours.
+const palette = el<HTMLElement>('.palette');
+let picking = -1;
+
+function closePalette(): void {
+  picking = -1;
+  palette.hidden = true;
+}
+
+function openPalette(index: number): void {
+  if (picking === index) return closePalette();
+  picking = index;
+  const dpr = window.devicePixelRatio || 1;
+  const [x, y, r] = ballPlace(index);
+  palette.hidden = false;
+  palette.style.left = `${Math.max(8, Math.min(innerWidth - palette.offsetWidth - 8, x / dpr - palette.offsetWidth / 2))}px`;
+  palette.style.bottom = `${innerHeight - (y - r) / dpr + 10}px`;
+  for (const button of palette.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset['hex'] === sweater.wools[index]));
   }
 }
+
+WOOLS.forEach((hex, i) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset['hex'] = hex;
+  button.style.background = hex;
+  button.title = WOOL_NAMES[i] ?? hex;
+  button.setAttribute('aria-label', WOOL_NAMES[i] ?? hex);
+  button.addEventListener('click', () => {
+    if (picking >= 0) sweater.wools[picking] = hex; // from the next stitch on
+    closePalette();
+  });
+  palette.append(button);
+});
 
 const woolBox = el<HTMLElement>('.wools'); // the same four balls, for the keyboard and screen readers
 for (let i = 0; i < 4; i++) {
   const button = document.createElement('button');
   button.type = 'button';
   button.setAttribute('aria-label', `Change wool ${i + 1}`);
-  button.addEventListener('click', () => changeWool(i));
+  button.addEventListener('click', () => {
+    openPalette(i);
+    palette.querySelector('button')?.focus();
+  });
   woolBox.append(button);
 }
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closePalette();
+});
 
 /** The band being knitted now: the last one that has been started. */
 function currentBand(): Band | undefined {
@@ -592,20 +646,10 @@ function changeBand(type: BandType): void {
   paint(sweater);
   const to = rowStart[band.start] ?? 0;
   resetThoughts(Math.min(done, to));
-  if (still) drawFabric();
-  else if (done > to) pull = { to: Math.min(to, pull?.to ?? to), rate: Math.max(300, (done - to) / 0.8), next: null };
-}
-
-function changeWool(index: number): void {
-  const now = WOOLS.indexOf(sweater.wools[index] ?? '');
-  for (let step = 1; step <= WOOLS.length; step++) {
-    const next = WOOLS[(now + step) % WOOLS.length] as string;
-    if (sweater.wools.includes(next)) continue;
-    sweater.wools[index] = next;
-    break;
-  }
-  drawFabric();
-  drawSwatches();
+  if (still) {
+    laid.fill('');
+    drawFabric();
+  } else if (done > to) pull = { to: Math.min(to, pull?.to ?? to), rate: Math.max(300, (done - to) / 0.8), next: null };
 }
 
 function ballAt(event: MouseEvent): number {
@@ -618,7 +662,8 @@ function ballAt(event: MouseEvent): number {
 }
 handsCanvas.addEventListener('click', (event) => {
   const ball = ballAt(event);
-  if (ball >= 0) changeWool(ball);
+  if (ball >= 0) openPalette(ball);
+  else closePalette();
 });
 handsCanvas.addEventListener('pointermove', (event) => {
   handsCanvas.style.cursor = ballAt(event) >= 0 ? 'pointer' : '';
@@ -631,8 +676,9 @@ function start(next: Sweater): void {
   done = still ? TOTAL : 0;
   pull = null;
   resetThoughts(0);
+  laid.fill('');
+  closePalette();
   drawFabric();
-  drawSwatches();
 }
 
 let last = performance.now();
@@ -654,7 +700,7 @@ function tick(now: number): void {
   drawHands(now, dt);
   const type = currentBand()?.type;
   if (type !== marked) {
-    for (const [key, { button }] of swatches) button.setAttribute('aria-pressed', String(key === type));
+    for (const [key, button] of swatches) button.setAttribute('aria-pressed', String(key === type));
     marked = type;
   }
   requestAnimationFrame(tick);
@@ -673,8 +719,10 @@ speedButton.addEventListener('click', () => {
   speedButton.setAttribute('aria-pressed', String(fast));
 });
 
-addEventListener('resize', fit);
+addEventListener('resize', () => {
+  closePalette();
+  fit();
+});
 if (still) done = TOTAL;
-drawSwatches();
 fit();
 requestAnimationFrame(tick);

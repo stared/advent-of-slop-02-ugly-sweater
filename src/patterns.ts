@@ -39,14 +39,28 @@ export interface BandPattern {
   thoughts: BandThought[];
 }
 
-export const BAND_TYPES = ['argyle', 'stripes', 'motif', 'automaton', 'remainders', 'fibonacci', 'primes'] as const;
+export const BAND_TYPES = [
+  'argyle',
+  'stripes',
+  'motif',
+  'aliens',
+  'rule90',
+  'rule30',
+  'rule110',
+  'remainders',
+  'fibonacci',
+  'primes',
+] as const;
 export type BandType = (typeof BAND_TYPES)[number];
 
 export const TYPE_NAMES: Record<BandType, string> = {
   argyle: 'Diamonds',
   stripes: 'Two stripes',
   motif: 'Little pictures',
-  automaton: 'Cellular automaton',
+  aliens: 'Pixel aliens',
+  rule90: 'Rule 90: XOR',
+  rule30: 'Rule 30: chaos',
+  rule110: 'Rule 110: universal',
   remainders: 'Remainders',
   fibonacci: 'Fibonacci stripes',
   primes: 'Prime numbers',
@@ -56,7 +70,10 @@ export const PREFERRED_HEIGHT: Record<BandType, number> = {
   argyle: 9,
   stripes: 7,
   motif: 9,
-  automaton: 8,
+  aliens: 9,
+  rule90: 8,
+  rule30: 8,
+  rule110: 8,
   remainders: 9,
   fibonacci: 7,
   primes: 7,
@@ -127,8 +144,14 @@ const MOTIFS: Motif[] = [
   { one: 'question mark', many: 'question marks', rows: ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'] },
 ];
 
-const motif: Generator = (h, rng) => {
-  const m = pick(rng, MOTIFS);
+// An alien of our own, in the spirit of the arcade.
+const ALIEN: Motif = {
+  one: 'alien',
+  many: 'aliens',
+  rows: ['..#...#..', '...###...', '.#######.', '##.###.##', '#########', '.#.#.#.#.', '#.......#'],
+};
+
+const pictures = (m: Motif, h: number, rng: Rng): BandPattern => {
   const mw = m.rows[0]?.length ?? 0;
   const mh = m.rows.length;
   const p = mw + int(rng, 1, 3);
@@ -147,17 +170,21 @@ const motif: Generator = (h, rng) => {
   return {
     cells,
     thoughts: [
-      {
-        dr: 1,
-        q: `${p} stitches a ${m.one}. ${AROUND} around. Does it fit?`,
-        a: left === 0 ? `Yes. ${whole} of them.` : `No. ${left} left over.`,
-      },
+      m === ALIEN
+        ? { dr: 1, q: 'They come one row lower each pass. When do they land?' }
+        : {
+            dr: 1,
+            q: `${p} stitches a ${m.one}. ${AROUND} around. Does it fit?`,
+            a: left === 0 ? `Yes. ${whole} of them.` : `No. ${left} left over.`,
+          },
     ],
   };
 };
 
-const automaton: Generator = (h, rng) => {
-  const rule = pick(rng, [90, 90, 30, 110]);
+const motif: Generator = (h, rng) => pictures(pick(rng, MOTIFS), h, rng);
+const aliens: Generator = (h, rng) => pictures(ALIEN, h, rng);
+
+const automaton = (rule: 90 | 30 | 110, h: number, rng: Rng): BandPattern => {
   const cells = new Uint8Array(W * h);
   for (let x = 0; x < W; x++) {
     cells[x] = rule === 90 ? (mod(x - BODY_LEFT, 16) === 5 ? 1 : 0) : rng() < 0.5 ? 1 : 0;
@@ -181,7 +208,7 @@ const automaton: Generator = (h, rng) => {
       ? { dr: Math.min(h - 1, 3), q: 'Each stitch: XOR of the two below. Who planned the triangles?' }
       : rule === 30
         ? { dr: 2, q: 'Will it ever repeat?', a: repeatsAt > 0 ? `It did. Row ${repeatsAt + 1}.` : 'Not in this sweater.' }
-        : { dr: 2, q: 'Is my sweater computing?' };
+        : { dr: 2, q: 'Rule 110 can compute anything. Is my sweater thinking?' };
   return { cells, thoughts: [thought] };
 };
 
@@ -235,7 +262,18 @@ const primes: Generator = (h) => {
   return { cells, thoughts: [{ dr: Math.min(h - 1, 2), q: 'A bright stitch at every prime. Where is the next?', a: 'Ask Riemann.' }] };
 };
 
-const GENERATORS: Record<BandType, Generator> = { argyle, stripes, motif, automaton, remainders, fibonacci, primes };
+const GENERATORS: Record<BandType, Generator> = {
+  argyle,
+  stripes,
+  motif,
+  aliens,
+  rule90: (h, rng) => automaton(90, h, rng),
+  rule30: (h, rng) => automaton(30, h, rng),
+  rule110: (h, rng) => automaton(110, h, rng),
+  remainders,
+  fibonacci,
+  primes,
+};
 
 export function generate(type: BandType, h: number, rng: Rng): BandPattern {
   return GENERATORS[type](h, rng);
