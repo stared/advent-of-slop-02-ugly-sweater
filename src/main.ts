@@ -197,17 +197,22 @@ app.innerHTML = `
   <canvas class="fabric" role="img" aria-label="A sweater being knitted from one thread, loop by loop"></canvas>
   <canvas class="hands" aria-hidden="true"></canvas>
   <p class="thought" aria-live="polite"><span class="q"></span><span class="a"></span></p>
-  <div class="swatches" role="group" aria-label="Pattern of the band on the needles"></div>
   <div class="wools" role="group" aria-label="Change a wool"></div>
   <div class="palette" role="group" aria-label="Colour for this wool" hidden></div>
-  <nav>
+  <div class="dock">
+    <div class="patterns">
+      <span class="name"></span>
+      <div class="swatches" role="group" aria-label="Pattern of the band on the needles"></div>
+    </div>
+    <nav>
       <button type="button" data-do="speed" aria-pressed="false" aria-label="Knit faster" title="Knit faster">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z" /></svg>
       </button>
       <button type="button" data-do="new" aria-label="Unravel and knit another" title="Unravel and knit another">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 1-6.6 4.7l1.9.7A5 5 0 1 0 12 7v3L7.5 6 12 2z" /></svg>
       </button>
-  </nav>
+    </nav>
+  </div>
 `;
 
 const fabricCanvas = el<HTMLCanvasElement>('.fabric');
@@ -217,6 +222,9 @@ const qBox = el<HTMLElement>('.q');
 const aBox = el<HTMLElement>('.a');
 const speedButton = el<HTMLButtonElement>('[data-do="speed"]');
 const swatchBox = el<HTMLElement>('.swatches');
+const nameBox = el<HTMLElement>('.name');
+const dock = el<HTMLElement>('.dock');
+const navBox = el<HTMLElement>('nav');
 
 function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const found = canvas.getContext('2d');
@@ -237,6 +245,7 @@ let pull: { to: number; rate: number; next: Sweater | null } | null = null;
 let fast = false;
 
 // Geometry, in canvas pixels. One stitch is cw wide, one row ch tall, and a loop reaches up into the next row.
+const shelf = { x0: 0, x1: 0, y: 0, r: 20 }; // where the yarn balls sit, in canvas pixels
 let cw = 12;
 let ch = 9;
 let ox = 0;
@@ -252,15 +261,24 @@ function fit(): void {
     canvas.width = width;
     canvas.height = height;
   }
-  // On a wide screen the swatches stand in a column at the left; on a narrow one they lie in a row at the bottom.
+  // Everything to click lives in a dock at the bottom: swatches, the yarn shelf, two buttons. On a wide screen
+  // the shelf lies between the swatches and the buttons; on a narrow one it gets a row of its own above them.
   const wide = innerWidth >= 700;
-  const top = height * 0.14; // room for the question
-  const side = wide ? 64 * dpr : 0;
-  const bottom = wide ? 12 * dpr : (swatchBox.offsetHeight + 28) * dpr;
-  cw = Math.min(((width - 2 * side) * 0.96) / W, (height - top - bottom) / ((H + 3) * 0.76));
+  const edgeGap = 12;
+  const x0 = wide ? swatchBox.getBoundingClientRect().right + 20 : edgeGap;
+  const x1 = wide ? navBox.getBoundingClientRect().left - 20 : innerWidth - edgeGap;
+  const r = Math.max(12, Math.min(26, (x1 - x0 - 59) / 19.2)); // four balls in use and seven spare must fit
+  const under = wide ? 0 : dock.offsetHeight + 10;
+  shelf.x0 = x0 * dpr;
+  shelf.x1 = x1 * dpr;
+  shelf.r = r * dpr;
+  shelf.y = (innerHeight - edgeGap - under - r) * dpr;
+  const top = height * 0.13; // room for the question
+  const bottom = (edgeGap + under + Math.max(2 * r, wide ? dock.offsetHeight : 0) + 16) * dpr;
+  cw = Math.min((width * 0.96) / W, (height - top - bottom) / ((H + 4.4) * 0.76)); // the needles need room too
   ch = cw * 0.76;
   ox = (width - W * cw) / 2;
-  oy = top + (height - top - bottom - (H + 1.2) * ch) / 2 + ch * 0.6;
+  oy = height - bottom - (H + 0.3) * ch;
   drawFabric();
 }
 
@@ -372,32 +390,30 @@ function extendFabric(): void {
 const ballTurn: number[] = [0, 0, 0, 0];
 const ballSpeed: number[] = [0, 0, 0, 0];
 
+/** The four balls in use: two at the left end of the shelf, two at the right. */
 function ballPlace(index: number): [number, number, number] {
-  const r = cw * 2.6;
-  const side = index < 2 ? -1 : 1;
-  const step = index % 2;
-  const x = ox + (side < 0 ? BODY_LEFT - 4.5 - step * 6.5 : BODY_RIGHT + 4.5 + step * 6.5) * cw;
-  return [x, oy + (H - 1.5 - step * 2.5) * ch, r];
+  const { x0, x1, y, r } = shelf;
+  const step = 2 * r + r * 0.25;
+  const x = index < 2 ? x0 + r + index * step : x1 - r - (3 - index) * step;
+  return [x, y, r];
 }
 
-function drawBall(index: number): void {
-  const [x, y, r] = ballPlace(index);
-  const wool = sweater.wools[index] ?? '#ffffff';
+function drawBall(x: number, y: number, r: number, wool: string, turn: number): void {
   hands.save();
   hands.translate(x, y);
   hands.fillStyle = edge(wool);
   hands.beginPath();
-  hands.arc(0, 0, r + cw * 0.09, 0, 2 * Math.PI);
+  hands.arc(0, 0, r * 1.04, 0, 2 * Math.PI);
   hands.fill();
   hands.fillStyle = wool;
   hands.beginPath();
   hands.arc(0, 0, r, 0, 2 * Math.PI);
   hands.fill();
   hands.clip();
-  hands.rotate(index * 1.3 + (ballTurn[index] ?? 0));
+  hands.rotate(turn);
   hands.strokeStyle = edge(wool);
   hands.globalAlpha = 0.55;
-  hands.lineWidth = cw * 0.12;
+  hands.lineWidth = r * 0.045;
   for (let i = 0; i < 7; i++) {
     hands.rotate(0.9);
     for (const squash of [0.25, 0.55, 0.85]) {
@@ -409,8 +425,55 @@ function drawBall(index: number): void {
   hands.restore();
 }
 
+function halo(x: number, y: number, r: number): void {
+  hands.strokeStyle = '#ffd166';
+  hands.lineWidth = Math.max(2, r * 0.09);
+  hands.beginPath();
+  hands.arc(x, y, r * 1.16, 0, 2 * Math.PI);
+  hands.stroke();
+}
+
+// Choosing a wool: click a ball and the spare ones roll out along the shelf from behind it; click one of those.
+let choosing: { slot: number; open: number; wanted: number } | null = null;
+
+const spareWools = (): string[] => WOOLS.filter((hex) => !sweater.wools.includes(hex));
+
+/** Where each spare ball is right now: it rolls between the ball it came from and its place on the shelf. */
+function sparePlaces(): { hex: string; x: number; y: number; r: number; turn: number }[] {
+  if (choosing === null) return [];
+  const [fromX, y, r] = ballPlace(choosing.slot);
+  const small = r * 0.8;
+  const spare = spareWools();
+  const pitch = 2 * small + r * 0.2;
+  const eased = 1 - (1 - choosing.open) ** 3;
+  return spare.map((hex, j) => {
+    const to = (shelf.x0 + shelf.x1) / 2 + (j - (spare.length - 1) / 2) * pitch;
+    const x = fromX + (to - fromX) * eased;
+    return { hex, x, y: y + (r - small), r: small, turn: (x - fromX) / small };
+  });
+}
+
+function drawYarnShelf(dt: number): void {
+  if (choosing !== null) {
+    choosing.open += (choosing.wanted - choosing.open) * Math.min(1, dt * 7);
+    if (choosing.wanted === 0 && choosing.open < 0.02) choosing = null;
+  }
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : {};
+  for (const spare of sparePlaces()) {
+    hands.globalAlpha = Math.min(1, (choosing?.open ?? 0) * 3);
+    drawBall(spare.x, spare.y, spare.r, spare.hex, spare.turn);
+    hands.globalAlpha = 1;
+    if (focus['hex'] === spare.hex) halo(spare.x, spare.y, spare.r);
+  }
+  for (let i = 0; i < 4; i++) {
+    const [x, y, r] = ballPlace(i);
+    drawBall(x, y, r, sweater.wools[i] ?? '#ffffff', i * 1.3 + (ballTurn[i] ?? 0));
+    if (choosing?.slot === i || focus['slot'] === String(i)) halo(x, y, r);
+  }
+}
+
 function drawNeedle(tipX: number, tipY: number, angle: number): void {
-  const length = cw * 11;
+  const length = cw * 8;
   hands.save();
   hands.translate(tipX, tipY);
   hands.rotate(angle);
@@ -437,22 +500,26 @@ function drawNeedle(tipX: number, tipY: number, angle: number): void {
 // The point where the needles meet. It glides after the stitch being made instead of jumping from one to the next.
 const tip = { x: 0, y: 0, placed: false };
 
-function drawStrand(index: number, lively: boolean): void {
+const strandGlow: number[] = [0.3, 0.3, 0.3, 0.3]; // how solid each strand is; eased, so nothing flickers
+
+function drawStrand(index: number): void {
   const [bx, by, br] = ballPlace(index);
   const wool = sweater.wools[index] ?? '#ffffff';
-  const sag = Math.abs(tip.x - bx) * 0.2 + cw * 2.5;
+  hands.globalAlpha = strandGlow[index] ?? 1; // the wools that wait are faint, so the sweater shows through
   for (const [style, width] of [
     [edge(wool), cw * 0.54],
-    [lively ? wool : shade(wool, 0.8), cw * 0.4],
+    [wool, cw * 0.4],
   ] as const) {
     hands.strokeStyle = style;
     hands.lineWidth = width;
     hands.lineCap = 'round';
     hands.beginPath();
     hands.moveTo(tip.x, tip.y);
-    hands.quadraticCurveTo((tip.x + bx) / 2, Math.max(tip.y, by) + sag, bx, by - br * 0.9);
+    // It leaves the top of the ball almost level, then climbs to the needles.
+    hands.quadraticCurveTo(bx + (tip.x - bx) * 0.6, by - br * 1.6, bx, by - br * 0.9);
     hands.stroke();
   }
+  hands.globalAlpha = 1;
 }
 
 function drawHands(now: number, dt: number): void {
@@ -479,7 +546,7 @@ function drawHands(now: number, dt: number): void {
     hands.stroke();
   }
   if (!busy) {
-    for (let i = 0; i < 4; i++) drawBall(i);
+    drawYarnShelf(dt);
     tip.placed = false;
     return;
   }
@@ -494,16 +561,20 @@ function drawHands(now: number, dt: number): void {
   tip.placed = true;
 
   // All four wools hang from the needles the whole time, as in colourwork. The one in use is drawn last.
-  for (let i = 0; i < 4; i++) if (i !== current) drawStrand(i, false);
-  drawStrand(current, true);
-  for (let i = 0; i < 4; i++) drawBall(i);
+  for (let i = 0; i < 4; i++) {
+    const glow = strandGlow[i] ?? 0.3;
+    strandGlow[i] = glow + ((i === current ? 1 : 0.3) - glow) * Math.min(1, dt * (i === current ? 10 : 1.5));
+  }
+  for (let i = 0; i < 4; i++) if (i !== current) drawStrand(i);
+  drawStrand(current);
+  drawYarnShelf(dt);
   if (pull !== null) return;
 
   // The loop being made, then two needles held from above, swaying slowly.
   strokeThread(hands, cell, backwards ? 1 - Math.max(0.02, part) : 0, backwards ? 1 : Math.max(0.02, part));
   const sway = Math.sin(now / 900) * 0.035;
-  drawNeedle(tip.x, tip.y, Math.PI + 0.42 + sway);
-  drawNeedle(tip.x, tip.y, -0.42 + sway);
+  drawNeedle(tip.x, tip.y, Math.PI + 0.3 + sway);
+  drawNeedle(tip.x, tip.y, -0.3 + sway);
 }
 
 // ---- The questions: one at a time, the answer a moment later.
@@ -582,39 +653,35 @@ for (const type of BAND_TYPES) {
   swatches.set(type, button);
 }
 
-// Choosing a wool: click a ball, then one of the colours.
+// The same choice for the keyboard and screen readers: a list of buttons nobody sees, mirrored by the shelf.
 const palette = el<HTMLElement>('.palette');
-let picking = -1;
 
 function closePalette(): void {
-  picking = -1;
+  if (choosing !== null) choosing.wanted = 0;
   palette.hidden = true;
 }
 
 function openPalette(index: number): void {
-  if (picking === index) return closePalette();
-  picking = index;
-  const dpr = window.devicePixelRatio || 1;
-  const [x, y, r] = ballPlace(index);
+  if (choosing?.slot === index && choosing.wanted === 1) return closePalette();
+  choosing = { slot: index, open: 0, wanted: 1 };
   palette.hidden = false;
-  palette.style.left = `${Math.max(8, Math.min(innerWidth - palette.offsetWidth - 8, x / dpr - palette.offsetWidth / 2))}px`;
-  palette.style.bottom = `${innerHeight - (y - r) / dpr + 10}px`;
   for (const button of palette.querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset['hex'] === sweater.wools[index]));
+    button.disabled = sweater.wools.includes(button.dataset['hex'] ?? '');
   }
+}
+
+function chooseWool(hex: string): void {
+  if (choosing === null || choosing.wanted === 0 || sweater.wools.includes(hex)) return;
+  sweater.wools[choosing.slot] = hex; // from the next stitch on
+  closePalette();
 }
 
 WOOLS.forEach((hex, i) => {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset['hex'] = hex;
-  button.style.background = hex;
-  button.title = WOOL_NAMES[i] ?? hex;
   button.setAttribute('aria-label', WOOL_NAMES[i] ?? hex);
-  button.addEventListener('click', () => {
-    if (picking >= 0) sweater.wools[picking] = hex; // from the next stitch on
-    closePalette();
-  });
+  button.addEventListener('click', () => chooseWool(hex));
   palette.append(button);
 });
 
@@ -622,10 +689,11 @@ const woolBox = el<HTMLElement>('.wools'); // the same four balls, for the keybo
 for (let i = 0; i < 4; i++) {
   const button = document.createElement('button');
   button.type = 'button';
+  button.dataset['slot'] = String(i);
   button.setAttribute('aria-label', `Change wool ${i + 1}`);
   button.addEventListener('click', () => {
     openPalette(i);
-    palette.querySelector('button')?.focus();
+    palette.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   });
   woolBox.append(button);
 }
@@ -652,21 +720,30 @@ function changeBand(type: BandType): void {
   } else if (done > to) pull = { to: Math.min(to, pull?.to ?? to), rate: Math.max(300, (done - to) / 0.8), next: null };
 }
 
-function ballAt(event: MouseEvent): number {
+/** What is under the pointer on the yarn shelf: a spare ball, a ball in use, or nothing. */
+function yarnAt(event: MouseEvent): { spare: string } | { slot: number } | null {
   const dpr = window.devicePixelRatio || 1;
+  const px = event.clientX * dpr;
+  const py = event.clientY * dpr;
+  if (choosing !== null && choosing.wanted === 1 && choosing.open > 0.5) {
+    for (const spare of sparePlaces()) {
+      if (Math.hypot(px - spare.x, py - spare.y) < spare.r * 1.2) return { spare: spare.hex };
+    }
+  }
   for (let i = 0; i < 4; i++) {
     const [x, y, r] = ballPlace(i);
-    if (Math.hypot(event.clientX * dpr - x, event.clientY * dpr - y) < r * 1.15) return i;
+    if (Math.hypot(px - x, py - y) < r * 1.15) return { slot: i };
   }
-  return -1;
+  return null;
 }
 handsCanvas.addEventListener('click', (event) => {
-  const ball = ballAt(event);
-  if (ball >= 0) openPalette(ball);
-  else closePalette();
+  const yarn = yarnAt(event);
+  if (yarn === null) closePalette();
+  else if ('spare' in yarn) chooseWool(yarn.spare);
+  else openPalette(yarn.slot);
 });
 handsCanvas.addEventListener('pointermove', (event) => {
-  handsCanvas.style.cursor = ballAt(event) >= 0 ? 'pointer' : '';
+  handsCanvas.style.cursor = yarnAt(event) !== null ? 'pointer' : '';
 });
 
 // ---- Time.
@@ -701,6 +778,7 @@ function tick(now: number): void {
   const type = currentBand()?.type;
   if (type !== marked) {
     for (const [key, button] of swatches) button.setAttribute('aria-pressed', String(key === type));
+    nameBox.textContent = type === undefined ? '' : TYPE_NAMES[type];
     marked = type;
   }
   requestAnimationFrame(tick);

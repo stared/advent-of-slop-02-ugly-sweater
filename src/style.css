@@ -24,7 +24,7 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: 14vh;
+  height: 13vh;
   margin: 0;
   padding: 0 1.25rem;
   display: flex;
@@ -60,22 +60,42 @@ body {
   translate: 0 0;
 }
 
-.swatches {
+.dock {
   position: fixed;
   left: 0.75rem;
-  top: 50%;
-  translate: 0 -50%;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  pointer-events: none;
+}
+
+.patterns {
   display: flex;
   flex-direction: column;
+  gap: 0.3rem;
+  pointer-events: auto;
+}
+
+/* The name of the pattern on the needles. */
+.name {
+  min-height: 1.2em;
+  font: 0.8125rem/1.2 system-ui, sans-serif;
+  color: #f6f1ff;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
 }
 
 nav {
-  position: fixed;
-  right: 0.75rem;
-  bottom: 0.75rem;
   display: flex;
   gap: 0.4rem;
+  pointer-events: auto;
 }
 
 button {
@@ -104,7 +124,6 @@ button:focus-visible {
 }
 
 .swatches button {
-  position: relative;
   width: 2.1rem;
   height: 2.1rem;
   padding: 0.2rem;
@@ -122,19 +141,6 @@ button:focus-visible {
   outline: 2px solid #f6f1ff;
 }
 
-/* The name of the pattern on the needles, next to its swatch. */
-.swatches button[aria-pressed='true']::after {
-  content: attr(title);
-  position: absolute;
-  left: calc(100% + 0.7rem);
-  top: 50%;
-  translate: 0 -50%;
-  white-space: nowrap;
-  font: 0.8125rem system-ui, sans-serif;
-  color: #f6f1ff;
-  pointer-events: none;
-}
-
 .swatches canvas {
   display: block;
   width: 100%;
@@ -142,59 +148,10 @@ button:focus-visible {
   image-rendering: pixelated;
 }
 
+/* The balls on the canvas are what you click. These lists are the same choices, for the keyboard and screen
+   readers; the canvas shows which one has the focus. */
+.wools,
 .palette {
-  position: fixed;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  width: 13rem;
-  box-sizing: border-box;
-  padding: 0.6rem;
-  border-radius: 0.8rem;
-  background: #2a2538;
-  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.5);
-}
-
-.palette[hidden] {
-  display: none;
-}
-
-.palette button {
-  width: 1.7rem;
-  height: 1.7rem;
-  padding: 0;
-  border: 2px solid rgb(255 255 255 / 0.25);
-}
-
-.palette button:hover,
-.palette button[aria-pressed='true'] {
-  border-color: #ffffff;
-}
-
-@media (max-width: 699px) {
-  .swatches {
-    top: auto;
-    translate: none;
-    bottom: 0.75rem;
-    right: 6.75rem;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .swatches button {
-    position: static;
-  }
-
-  .swatches button[aria-pressed='true']::after {
-    left: 0;
-    top: auto;
-    bottom: calc(100% + 0.5rem);
-    translate: none;
-  }
-}
-
-/* The balls on the canvas are what you click. These are the same four, for the keyboard and screen readers. */
-.wools {
   position: absolute;
   width: 1px;
   height: 1px;

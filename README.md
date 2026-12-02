@@ -6,7 +6,7 @@ One thread, two needles, loop after loop: an ugly sweater knits itself, and the 
 questions about what is on the needles. Where two leaning lines meet, whether a repeat fits around the body, how
 many holes a sweater has. The answers are computed from the sweater being knitted. Some questions are rhetorical.
 
-Click a yarn ball to pick its colour: it is used from the next stitch on. Click a pattern swatch and the band on the needles is unravelled and
+Click a yarn ball and the spare balls roll out; the one you pick is used from the next stitch on. Click a pattern swatch and the band on the needles is unravelled and
 knitted again in that pattern.
 
 After a story in _Surely You're Joking, Mr. Feynman!_, where talk overheard as analytic geometry turns out to be
