@@ -67,24 +67,13 @@ advent-badge {
   pointer-events: none;
 }
 
-/* A question arrives a word at a time, each one coming into focus; it leaves all at once. */
-.q span {
-  display: inline-block;
+.q {
   opacity: 0;
-  translate: 0 0.35em;
-  filter: blur(6px);
-  transition:
-    opacity 0.5s,
-    translate 0.5s,
-    filter 0.5s;
+  transition: opacity 0.6s;
 }
 
-.thought.on .q span {
+.thought.on .q {
   opacity: 1;
-  translate: 0 0;
-  filter: blur(0);
-  transition-duration: 0.7s;
-  transition-delay: var(--wait, 0s);
 }
 
 /* The answer comes up from below. */
@@ -215,9 +204,8 @@ svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .q span,
+  .q,
   .a,
-  .thought.on .q span,
   .thought.on.answered .a {
     transition: none;
   }

@@ -596,7 +596,7 @@ function resetThoughts(position: number): void {
   thoughtBox.classList.remove('on', 'answered');
 }
 
-const WORD = 260; // milliseconds from one word of a question to the next
+const WORD = 260; // milliseconds of reading time for each word of a question
 
 function think(now: number): void {
   for (let t = sweater.thoughts[asked]; t !== undefined && (rowStart[t.row] ?? TOTAL) <= done; t = sweater.thoughts[asked]) {
@@ -607,7 +607,7 @@ function think(now: number): void {
   if (showing !== null) {
     const age = (now - showing.since) / pace;
     const { thought } = showing;
-    // The question arrives a word at a time; then a pause to think; then the answer, if there is one.
+    // Time to read the question, by its length; then a pause to think; then the answer, if there is one.
     const said = thought.q.split(' ').length * WORD;
     if (age > said + 2800 && !thoughtBox.classList.contains('answered')) {
       thoughtBox.classList.add('answered');
@@ -623,16 +623,8 @@ function think(now: number): void {
   const next = showing === null ? waiting.shift() : undefined;
   if (next !== undefined) {
     showing = { thought: next, since: now };
-    qBox.replaceChildren(
-      ...next.q.split(' ').flatMap((word, i) => {
-        const span = document.createElement('span');
-        span.textContent = word;
-        span.style.setProperty('--wait', `${(i * WORD * pace) / 1000}s`);
-        return i === 0 ? [span] : [' ', span];
-      }),
-    );
+    qBox.textContent = next.q;
     aBox.textContent = next.a ?? '';
-    void qBox.offsetWidth; // the words must exist, unseen, before they can arrive
     thoughtBox.classList.add('on');
   }
 }
