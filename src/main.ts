@@ -151,7 +151,7 @@ function designSweater(seed: number, wools: string[], form: Form): Sweater {
   const wandering = shuffle([...WANDERING], rng)
     .slice(0, 4)
     .flatMap(([q, a, then], i) => {
-      const row = 6 + i * 9;
+      const row = i * 10; // the first one comes with the first stitch
       return then === undefined ? [{ row, q, a }] : [{ row, q, a }, { row, q: then[0], a: then[1] }];
     });
   const sweater: Sweater = {
