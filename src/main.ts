@@ -164,8 +164,9 @@ app.innerHTML = `
   <canvas class="fabric" role="img" aria-label="A sweater being knitted from one thread, loop by loop"></canvas>
   <canvas class="hands" aria-hidden="true"></canvas>
   <h1 class="title">
-    <span>Advent of AI Slop [day 2]</span>
-    <canvas role="img" aria-label="Ugly sweater"></canvas>
+    <a href="https://advent-of-slop.quesma.com/day/2/" title="Made for day 2 of Advent of AI Slop">
+      <canvas role="img" aria-label="Advent of AI Slop, day 2: Ugly sweater"></canvas>
+    </a>
   </h1>
   <p class="thought" aria-live="polite"><span class="q"></span><span class="a"></span></p>
   <div class="wools" role="group" aria-label="Change a wool"></div>
@@ -790,24 +791,60 @@ const LETTERS: Record<string, string[]> = {
   ' ': ['000', '000', '000', '000', '000', '000', '000'],
 };
 
+// The same, three dots wide, for the smaller line above.
+const SMALL: Record<string, string[]> = {
+  A: ['010', '101', '111', '101', '101'],
+  D: ['110', '101', '101', '101', '110'],
+  V: ['101', '101', '101', '101', '010'],
+  E: ['111', '100', '110', '100', '111'],
+  N: ['111', '101', '101', '101', '101'],
+  T: ['111', '010', '010', '010', '010'],
+  O: ['111', '101', '101', '101', '111'],
+  F: ['111', '100', '110', '100', '100'],
+  I: ['111', '010', '010', '010', '111'],
+  S: ['011', '100', '010', '001', '110'],
+  L: ['100', '100', '100', '100', '111'],
+  P: ['110', '101', '110', '100', '100'],
+  Y: ['101', '101', '010', '010', '010'],
+  '2': ['110', '001', '010', '100', '111'],
+  ' ': ['00', '00', '00', '00', '00'],
+};
+
+/** A line of text as rows of dots, top row first. */
+function dots(text: string, letters: Record<string, string[]>): string[] {
+  const rows: string[] = [];
+  for (const letter of text) {
+    (letters[letter] ?? []).forEach((line, i) => (rows[i] = `${rows[i] ?? ''}${line}0`));
+  }
+  return rows.map((row) => row.slice(0, -1));
+}
+
 function drawTitle(): void {
   const canvas = el<HTMLCanvasElement>('.title canvas');
-  const rows: string[] = ['', '', '', '', '', '', ''];
-  for (const letter of 'UGLY SWEATER') {
-    (LETTERS[letter] ?? []).forEach((line, i) => (rows[i] += `${line}0`));
-  }
-  const across = (rows[0]?.length ?? 0) + 3;
-  const grid: number[][] = []; // wool for every stitch, top row first: 0 red, 1 snow, 2 green, 3 gold
-  grid.push(new Array<number>(across).fill(2));
-  grid.push(Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 3 : 0)));
-  grid.push(new Array<number>(across).fill(0));
-  for (const row of rows) grid.push([0, 0, ...[...row].map((dot) => (dot === '1' ? 1 : 0)), 0]);
-  grid.push(new Array<number>(across).fill(0));
-  grid.push(Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 0 : 3)));
-  grid.push(new Array<number>(across).fill(2));
+  const small = dots('ADVENT OF AI SLOP  DAY 2', SMALL);
+  const big = dots('UGLY SWEATER', LETTERS);
+  const across = Math.max(small[0]?.length ?? 0, big[0]?.length ?? 0) + 8;
+  // Wool for every stitch, top row first: 0 red, 1 snow, 2 green, 3 gold.
+  const band = (rows: string[], ground: number): number[][] =>
+    rows.map((row) => {
+      const pad = Math.floor((across - row.length) / 2);
+      return Array.from({ length: across }, (_, x) => (row[x - pad] === '1' ? 1 : ground));
+    });
+  const plain = (wool: number): number[] => new Array<number>(across).fill(wool);
+  const grid: number[][] = [
+    plain(2),
+    ...band(small, 2),
+    plain(2),
+    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 3 : 0)),
+    plain(0),
+    ...band(big, 0),
+    plain(0),
+    Array.from({ length: across }, (_, x) => (x % 2 === 0 ? 0 : 3)),
+    plain(2),
+  ];
   const dpr = window.devicePixelRatio || 1;
-  const sw = Math.round(Math.max(2.6, Math.min(4.2, innerWidth / 130)) * dpr);
-  const sh = Math.round(sw * 0.86);
+  const sw = Math.round(Math.max(1.8, Math.min(2.4, innerWidth / 300)) * dpr);
+  const sh = Math.max(1, Math.round(sw * 0.86));
   canvas.width = across * sw;
   canvas.height = grid.length * sh;
   canvas.style.width = `${canvas.width / dpr}px`;

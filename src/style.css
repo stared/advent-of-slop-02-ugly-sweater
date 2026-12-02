@@ -19,26 +19,31 @@ body {
   height: 100%;
 }
 
-.title {
-  position: fixed;
-  top: 0.6rem;
-  left: 0.75rem;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+/* The knitted label takes the corner where the plain badge would be, and links to the same door. */
+advent-badge {
+  display: none;
 }
 
-.title span {
-  font: 700 0.6875rem/1 system-ui, sans-serif;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #f5b82e;
+.title {
+  position: fixed;
+  top: 0;
+  right: 0;
+  margin: 0;
+  z-index: 1;
+}
+
+.title a {
+  display: block;
+}
+
+.title a:focus-visible {
+  outline: 2px solid #ffd166;
+  outline-offset: 2px;
 }
 
 .title canvas {
   display: block;
-  border-radius: 3px;
+  border-bottom-left-radius: 0.4rem;
 }
 
 .thought {
@@ -49,7 +54,7 @@ body {
   height: max(13vh, 5.25rem);
   box-sizing: border-box;
   margin: 0;
-  padding: 0.7rem 9.5rem 0 calc(var(--title, 14rem) + 1.5rem); /* between the title and the badge */
+  padding: 0.9rem calc(var(--title, 14rem) + 1.25rem) 0; /* clear of the label in the corner, and centred */
   display: flex;
   flex-direction: column;
   align-items: center;
