@@ -1,32 +1,22 @@
-# My Advent of AI Slop entry
+# Ugly sweater: the knitter asks
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+Day 2 of [Advent of AI Slop](https://advent-of-slop.quesma.com): https://p.migdal.pl/advent-of-slop-02-ugly-sweater/
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+A sweater knits itself, stitch by stitch, and the knitter keeps asking mathematical questions about it: when two
+leaning lines cross, whether a repeat comes out whole at the seam, how many holes a sweater has. The answers are
+computed from the sweater on the screen. Some questions are rhetorical.
 
-## Publishing
+After a story in _Surely You're Joking, Mr. Feynman!_, where talk overheard as analytic geometry turns out to be
+about knitting argyle socks.
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
-
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
-
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
-
-## More
-
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
-
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+- `src/patterns.ts`: the pattern bands and the questions that come with them.
+- `src/main.ts`: the shape of the sweater, the knitting and the page.
+- `?seed=7` gives the same sweater again; `?instant&rows=60` shows it half knitted, without animation.
 
 ```sh
 pnpm install
 pnpm dev      # http://localhost:5173/
-pnpm build
+pnpm build    # typecheck and build to dist/
 ```
+
+Vite and TypeScript, published by GitHub Actions on every push to `main`. For agents: [AGENTS.md](AGENTS.md).
